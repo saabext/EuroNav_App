@@ -25,9 +25,9 @@ class Navigator(context: Context, private val scope: CoroutineScope) {
     /** Az úthálózat; a térkép közeli nézete is ebből rajzol. */
     var graph by mutableStateOf<RoadGraph?>(null)
         private set
-    private val signsFile = BridgeFile(context, "signs.bin")
+    private val signsFile = BridgeFile(context, "signs2.bin")
 
-    /** Jelzőlámpák és vasúti átjárók. */
+    /** Jelzőlámpák, vasúti átjárók, parkolók és pihenőhelyek. */
     var signs by mutableStateOf<RoadSigns?>(null)
         private set
 

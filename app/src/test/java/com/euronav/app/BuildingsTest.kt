@@ -29,4 +29,18 @@ class BuildingsTest {
         assertEquals(40f, zs.min(), 0.01f)
         assertEquals(60f, zs.max(), 0.01f)
     }
+
+    @Test
+    fun readsEverySignKind() {
+        val bytes = ByteArrayOutputStream()
+        DataOutputStream(bytes).run {
+            writeBytes("ENRS")
+            writeInt(1)
+            writeInt(4)
+            for (kind in 1..4) { writeByte(kind); writeInt(-kind * 10); writeInt(kind * 100_000) }
+        }
+        val signs = RoadSigns.read(ByteArrayInputStream(bytes.toByteArray()))
+        assertEquals(SignKind.entries, signs.all.map { it.kind })
+        assertEquals(listOf(SignKind.PARKING), signs.near(0.0, 30_000.0, 100.0).map { it.kind })
+    }
 }

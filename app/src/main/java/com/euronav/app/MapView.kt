@@ -42,9 +42,12 @@ private const val TRUCK_Y = 0.68f
 private const val TILT_DEGREES = 40f
 private const val MAX_TILES = 100
 
-/** Eddig a nézetig (méter/dp) látszanak a jelzőlámpák, illetve az átjárók ikonjai. */
-private const val LIGHTS_UNTIL = 2.0
-private const val CROSSINGS_UNTIL = 4.5
+/** Eddig a nézetig (méter/dp) látszanak az ikonok; a gyors haladás tág nézete 4 méter/dp. */
+private fun visibleUntil(kind: SignKind): Double = when (kind) {
+    SignKind.TRAFFIC_LIGHT -> 2.0
+    SignKind.LEVEL_CROSSING, SignKind.PARKING -> 4.5
+    SignKind.REST_AREA -> WIDEST_ZOOM
+}
 
 /** Döntött, menetirányba forgó térkép a kamionnal. */
 @Composable
@@ -196,19 +199,25 @@ fun MapView(
                     }
                 }
 
-                if (signs != null && unitsPerDp <= CROSSINGS_UNTIL) {
+                if (signs != null) {
                     withTransform({
                         rotate(-Math.toDegrees(bearing).toFloat(), anchor)
                     }) {
-                        for (sign in signs.near(centerX, centerZ, radius)) {
-                            if (sign.kind == SignKind.TRAFFIC_LIGHT && unitsPerDp > LIGHTS_UNTIL) continue
+                        // A lámpák és átjárók kerüljenek felülre.
+                        for (sign in signs.near(centerX, centerZ, radius).sortedByDescending { it.kind }) {
+                            if (unitsPerDp > visibleUntil(sign.kind)) continue
                             val at = Offset(
                                 (anchor.x + (sign.x - centerX) / unitsPerPx).toFloat(),
                                 (anchor.y + (sign.z - centerZ) / unitsPerPx).toFloat(),
                             )
                             // Az ikon a képernyőhöz képest álljon egyenesen.
                             withTransform({ rotate(Math.toDegrees(bearing).toFloat(), at) }) {
-                                if (sign.kind == SignKind.TRAFFIC_LIGHT) trafficLight(at, density) else levelCrossing(at, 13f * density)
+                                when (sign.kind) {
+                                    SignKind.TRAFFIC_LIGHT -> trafficLight(at, density)
+                                    SignKind.LEVEL_CROSSING -> levelCrossing(at, 13f * density)
+                                    SignKind.PARKING -> parking(at, density, fuel = false)
+                                    SignKind.REST_AREA -> parking(at, density, fuel = true)
+                                }
                             }
                         }
                     }
@@ -306,6 +315,40 @@ private fun DrawScope.trafficLight(center: Offset, density: Float) {
     drawRoundRect(Color.White, corner, Size(width, height), rounding, Stroke(1.5f * density))
     val lamps = listOf(Color(0xFFFF4D42), Color(0xFFFFC53D), Color(0xFF3DDC84))
     lamps.forEachIndexed { i, color -> drawCircle(color, 3.4f * density, Offset(center.x, center.y + (i - 1) * 9f * density)) }
+}
+
+/** Kék P tábla; pihenőhelynél mellette benzinkút. */
+private fun DrawScope.parking(center: Offset, density: Float, fuel: Boolean) {
+    val height = 22f * density
+    val width = (if (fuel) 40f else 22f) * density
+    val corner = Offset(center.x - width / 2, center.y - height / 2)
+    val rounding = CornerRadius(5f * density)
+    drawRoundRect(Color(0xFF1558C0), corner, Size(width, height), rounding)
+    drawRoundRect(Color.White, corner, Size(width, height), rounding, Stroke(1.5f * density))
+    val line = Stroke(2.8f * density, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    val left = corner.x + 8f * density
+    val top = corner.y + 5.5f * density
+    val letter = Path().apply {
+        moveTo(left, corner.y + height - 5f * density)
+        lineTo(left, top)
+        lineTo(left + 3f * density, top)
+        cubicTo(left + 8.5f * density, top, left + 8.5f * density, top + 6.5f * density, left + 3f * density, top + 6.5f * density)
+        lineTo(left, top + 6.5f * density)
+    }
+    drawPath(letter, Color.White, style = line)
+    if (!fuel) return
+    val pump = Offset(corner.x + 21f * density, corner.y + 5f * density)
+    drawRoundRect(Color.White, pump, Size(8f * density, 12f * density), CornerRadius(1.5f * density))
+    drawRect(Color(0xFF1558C0), Offset(pump.x + 1.8f * density, pump.y + 2f * density), Size(4.4f * density, 3.2f * density))
+    val hose = Path().apply {
+        moveTo(pump.x + 8f * density, pump.y + 7f * density)
+        lineTo(pump.x + 10f * density, pump.y + 7f * density)
+        lineTo(pump.x + 10f * density, pump.y + 11f * density)
+        lineTo(pump.x + 13f * density, pump.y + 11f * density)
+        lineTo(pump.x + 13f * density, pump.y + 3f * density)
+        lineTo(pump.x + 10.5f * density, pump.y + 1f * density)
+    }
+    drawPath(hose, Color.White, style = Stroke(1.5f * density, cap = StrokeCap.Round, join = StrokeJoin.Round))
 }
 
 /** Sárga háromszög andráskereszttel. */

@@ -5,7 +5,8 @@ import java.io.InputStream
 import kotlin.math.abs
 import kotlin.math.hypot
 
-enum class SignKind { TRAFFIC_LIGHT, LEVEL_CROSSING }
+/** A sorrend a `signs2.bin` fajtáinak számozása (1-től). A pihenőhelyen tankolni is lehet. */
+enum class SignKind { TRAFFIC_LIGHT, LEVEL_CROSSING, PARKING, REST_AREA }
 
 class RoadSign(val kind: SignKind, val x: Double, val z: Double)
 
@@ -17,7 +18,7 @@ private const val ON_ROAD = 14.0
 
 private const val SIGN_CELL = 1000.0
 
-/** Jelzőlámpás kereszteződések és vasúti átjárók a `signs.bin` fájlból. */
+/** Jelzőlámpák, vasúti átjárók, parkolók és pihenőhelyek a `signs2.bin` fájlból. */
 class RoadSigns(val all: List<RoadSign>) {
     private val cells = all.groupBy { key(it.x, it.z) }
 

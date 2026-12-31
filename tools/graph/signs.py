@@ -1,4 +1,4 @@
-"""signs.bin: jelzőlámpás kereszteződések (1) és vasúti átjárók (2). Gzip, big-endian: 'ENRS', verzió, darab; fajta (uint8), x, z (int32, 0,1 m)."""
+"""signs2.bin: jelzőlámpás kereszteződések (1), vasúti átjárók (2), parkolók (3) és pihenőhelyek tankolással (4). Gzip, big-endian: 'ENRS', verzió, darab; fajta (uint8), x, z (int32, 0,1 m)."""
 exec(open('geo.py').read())
 import os,re,struct,pickle,sys
 RAIL=re.compile(r'level_cross|_x_rail|rail\d?_x_r|_rail(_\d.*|_mirrored|_\dm_offset)?\.ppd$')
@@ -56,6 +56,30 @@ for it in d['prefabs']:
     else: used.update(prof); lit.append(p); add(1,p,40)
 print('átjáró/lámpa út nélkül',dict(off))
 if '-v' in sys.argv: print(names); print('lámpakészletek',used.most_common(80)); print('nem lámpa',other.most_common(60))
+# parkolók: a játék parkolóhelyei a térképikonok listájából; ahol üzemanyag is van, az pihenőhely
+b=open('build.py').read(); exec(b[b.index('# 0. a játékos'):b.index("before=(len")])   # hiányzó DLC-k (owned)
+O=[o for o in json.load(open('Overlays.json',encoding='utf-8-sig')) if owned({'dlc':o['DlcGuard']})]
+garage=[N[it['n'][0]][:2] for it in d['prefabs'] if 'garage_player' in DEFS[it['p']]['file']]
+def road_within(p,r):
+    k=int(r//20)+1; a,b=int(p[0]//20),int(p[1]//20)
+    return any(math.dist(p,q)<r for x in range(-k,k+1) for y in range(-k,k+1) for q in near.get((a+x,b+y),()))
+def group(points,r):
+    """Egymáshoz közeli helyek egy jelöléssé; az út két oldala külön marad."""
+    left=list(points); res=[]
+    while left:
+        g=[left.pop()]
+        grow=True
+        while grow:
+            grow=[p for p in left if any(math.dist(p,q)<r for q in g) and math.dist(p,g[0])<2*r]
+            g+=grow; left=[p for p in left if p not in grow]
+        res.append((sum(p[0] for p in g)/len(g),sum(p[1] for p in g)/len(g)))
+    return res
+pos=lambda t:[(o['X'],o['Y']) for o in O if o['Type']==t]
+park=[p for p in dict.fromkeys(pos('Parking')) if not any(math.dist(p,g)<70 for g in garage) and road_within(p,150)]
+fuel=pos('Fuel'); rest=0
+for p in group(park,60):
+    f=any(math.dist(p,q)<130 for q in fuel); rest+=f; out.append((4 if f else 3,p))
+print('parkolóhely',len(pos('Parking')),'elérhető',len(park),'pihenőhely',rest)
 c=collections.Counter(k for k,_ in out); print(dict(c))
 raw=b'ENRS'+struct.pack('>ii',1,len(out))+b''.join(struct.pack('>Bii',k,round(p[0]*10),round(p[1]*10)) for k,p in out)
-with gzip.open('signs.bin','wb') as f: f.write(raw)
+with gzip.open('signs2.bin','wb') as f: f.write(raw)
