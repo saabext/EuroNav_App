@@ -67,6 +67,7 @@ private fun App() {
     val scope = rememberCoroutineScope()
     val tiles = remember { TileStore(context.applicationContext, scope) }
     val navigator = remember { Navigator(context.applicationContext, scope) }
+    val details = remember { MapDetails(context.applicationContext) }
     val client = remember {
         BridgeClient(
             onFrame = {
@@ -118,6 +119,7 @@ private fun App() {
 
     LaunchedEffect(host) { tiles.load(host) }
     LaunchedEffect(host) { navigator.load(host) }
+    LaunchedEffect(host) { details.load(host) }
 
     val night = isNight(mode, telemetry.gameTime)
     MaterialTheme(colorScheme = if (night) darkColorScheme() else lightColorScheme()) {
@@ -129,6 +131,7 @@ private fun App() {
             host = host,
             tiles = tiles,
             navigator = navigator,
+            details = details,
             night = night,
             unitsPerDp = unitsPerDp,
             onZoomIn = {

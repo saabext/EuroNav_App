@@ -42,6 +42,7 @@ fun NavigationScreen(
     host: String,
     tiles: TileStore,
     navigator: Navigator,
+    details: MapDetails,
     night: Boolean,
     unitsPerDp: Double,
     onZoomIn: () -> Unit,
@@ -56,7 +57,7 @@ fun NavigationScreen(
     val colors = palette(night)
     val connected = link == Link.LIVE
     Box(Modifier.fillMaxSize()) {
-        MapView(telemetry, tiles, navigator.route, navigator.segment, night, unitsPerDp, freeView, onFreeView, onZoomBy)
+        MapView(telemetry, tiles, details, navigator.graph, navigator.route, navigator.segment, night, unitsPerDp, freeView, onFreeView, onZoomBy)
 
         Box(Modifier.fillMaxSize().safeDrawingPadding().padding(12.dp)) {
             val place = remember(tiles.cities, telemetry.x, telemetry.z) {

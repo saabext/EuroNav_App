@@ -45,6 +45,8 @@ private const val MAX_TILES = 100
 fun MapView(
     telemetry: Telemetry,
     tiles: TileStore,
+    details: MapDetails,
+    graph: RoadGraph?,
     route: Route?,
     routeSegment: Int,
     night: Boolean,
@@ -171,6 +173,12 @@ fun MapView(
                             )
                         }
                     }
+                }
+
+                withTransform({
+                    rotate(-Math.toDegrees(bearing).toFloat(), anchor)
+                }) {
+                    details.draw(this, graph, night, anchor, centerX, centerZ, bearing, unitsPerPx, unitsPerDp)
                 }
 
                 if (route != null) {

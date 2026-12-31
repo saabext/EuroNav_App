@@ -12,11 +12,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import java.io.File
-import java.util.concurrent.TimeUnit
-import java.util.zip.GZIPInputStream
 import kotlin.coroutines.coroutineContext
 
 private const val REPLAN_MILLIS = 4000L
@@ -25,13 +20,11 @@ private const val ARRIVED_WITHIN = 60.0
 
 /** Az úthálózat letöltése a hídról, útvonaltervezés és újratervezés a telemetria alapján. */
 class Navigator(context: Context, private val scope: CoroutineScope) {
-    private val saved = File(context.filesDir, "route3.bin")
-    private val http = OkHttpClient.Builder()
-        .connectTimeout(3, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
-        .build()
+    private val file = BridgeFile(context, "route3.bin")
 
-    private var graph by mutableStateOf<RoadGraph?>(null)
+    /** Az úthálózat; a térkép közeli nézete is ebből rajzol. */
+    var graph by mutableStateOf<RoadGraph?>(null)
+        private set
     private var planning: Job? = null
     private val jobs = JobTracker()
     private var plannedFor: JobTarget? = null
@@ -65,36 +58,13 @@ class Navigator(context: Context, private val scope: CoroutineScope) {
         if (host.isBlank()) return
         status = "Úthálózat betöltése…"
         while (graph == null) {
-            graph = withContext(Dispatchers.IO) {
-                download("http://$host:25555/tiles/route3.bin")
-                readSaved()
-            }
+            graph = withContext(Dispatchers.IO) { file.fetch(host) { RoadGraph.read(it) } }
             if (graph == null) {
                 status = "Nincs útvonalfájl (route3.bin a tiles mappában)"
                 delay(10_000)
             }
         }
         status = null
-    }
-
-    private fun download(url: String) {
-        try {
-            http.newCall(Request.Builder().url(url).build()).execute().use { response ->
-                val body = response.body
-                if (!response.isSuccessful || body == null) return
-                val partial = File(saved.path + ".part")
-                partial.outputStream().use { body.byteStream().copyTo(it) }
-                partial.renameTo(saved)
-            }
-        } catch (e: Exception) {
-            // Marad a korábban mentett példány.
-        }
-    }
-
-    private fun readSaved(): RoadGraph? = try {
-        GZIPInputStream(saved.inputStream(), 64 * 1024).buffered(64 * 1024).use { RoadGraph.read(it) }
-    } catch (e: Exception) {
-        null
     }
 
     private fun clear() {
