@@ -306,7 +306,7 @@ namespace EuroNavExport
             public ulong Rule;
         }
 
-        public sealed class Semaphore { public double[] Pos; public uint Type, Id; }
+        public sealed class Semaphore { public double[] Pos; public uint Type, Id; public ulong Profile; }
 
         public int Version;
         public readonly List<Node> Nodes = new List<Node>();
@@ -374,6 +374,7 @@ namespace EuroNavExport
                     Pos = F(data, o, 3),
                     Type = BitConverter.ToUInt32(data, o + 28),
                     Id = BitConverter.ToUInt32(data, o + 32),
+                    Profile = BitConverter.ToUInt64(data, o + 56),
                 });
             }
 

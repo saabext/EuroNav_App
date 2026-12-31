@@ -187,10 +187,12 @@ namespace EuroNavExport
             return $"{written} épület jellegű modell, {rows.Count} épületsor, {failures.Count} olvasási hiba {sectors} térképrészletből";
         }
 
-        /// <summary>Mely kereszteződésekben áll jelzőlámpa vagy sorompó, és melyik készletből.</summary>
+        /// <summary>Minden kereszteződés jelzői és lámpakészlete, a készletek leírása és a forgalmi területek.</summary>
         public static string WriteSignals(string path)
         {
-            var signals = new Dictionary<ulong, ulong>();
+            var junctions = new Dictionary<ulong, SectorReader.Junction>();
+            var areas = new List<SectorReader.Area>();
+            var nodes = new Dictionary<ulong, double[]>();
             int sectors = 0, failed = 0;
             foreach (var file in SectorFiles())
             {
@@ -199,23 +201,79 @@ namespace EuroNavExport
                 var reader = new SectorReader(data);
                 reader.Read();
                 if (reader.Error != null) failed++;
-                foreach (var s in reader.Signals) signals[s.Key] = s.Value;
+                foreach (var j in reader.Junctions) junctions[j.Node] = j;
+                areas.AddRange(reader.Areas);
+                if (reader.Areas.Count > 0) foreach (var n in reader.Nodes) nodes[n.Key] = n.Value;
                 if (++sectors % 500 == 0) Console.WriteLine($"{sectors} térképrészlet kész");
             }
+
+            var lamps = new Dictionary<string, object>();
+            var usedModels = new HashSet<ulong>(junctions.Values.Select(j => j.Model));
+            foreach (var pair in PrefabFiles())
+            {
+                if (!usedModels.Contains(pair.Key)) continue;
+                try
+                {
+                    var def = PrefabDef.Read(PathHelper.EnsureLocalPath(pair.Value));
+                    if (def.Semaphores.Count == 0) continue;
+                    lamps[pair.Key.ToString("x")] = new
+                    {
+                        file = pair.Value,
+                        semaphores = def.Semaphores.Select(s => new { id = s.Id, type = s.Type, profile = s.Profile.ToString("x") }),
+                    };
+                }
+                catch (Exception ex) { Console.WriteLine($"Hibás kereszteződés-minta: {pair.Value}: {ex.Message}"); }
+            }
+
             using (var file = File.Create(path))
             using (var zip = new GZipStream(file, CompressionLevel.Optimal))
             using (var text = new StreamWriter(zip, new UTF8Encoding(false)))
             {
-                var world = UberFileSystem.Instance.GetDirectory("def/world")?.GetFiles() ?? new List<string>();
                 new JsonSerializer().Serialize(text, new
                 {
-                    format = 1,
-                    signals = signals.ToDictionary(p => p.Key.ToString("x"), p => ScsToken.TokenToString(p.Value)),
+                    format = 2,
+                    // csomópont: [minta, változat, jelzők, lámpakészlet]
+                    junctions = junctions.ToDictionary(p => p.Key.ToString("x"), p => new[]
+                    {
+                        p.Value.Model.ToString("x"), p.Value.Variant.ToString("x"), p.Value.Flags.ToString("x"), p.Value.Profile.ToString("x"),
+                    }),
+                    lamps,
+                    areas = areas.Select(a => new
+                    {
+                        flags = a.Flags,
+                        rule = a.Rule.ToString("x"),
+                        points = a.Nodes.Where(nodes.ContainsKey).Select(n => new[] { nodes[n][0], nodes[n][2] }),
+                    }),
                     definitions = WorldFiles("semaphore"),
-                    worldFiles = world,
                 });
             }
-            return $"{signals.Count} jelzővel ellátott kereszteződés, {failed} olvasási hiba {sectors} térképrészletből";
+            var shown = junctions.Values.Count(j => (j.Flags >> 19 & 1) == 1);
+            return $"{junctions.Count} kereszteződés, ebből {shown} jelzővel, {lamps.Count} lámpás minta, {areas.Count} forgalmi terület, " +
+                   $"{failed} olvasási hiba {sectors} térképrészletből";
+        }
+
+        private static Dictionary<ulong, string> PrefabFiles()
+        {
+            var result = new Dictionary<ulong, string>();
+            foreach (var text in WorldFiles("prefab").Values)
+            {
+                ulong token = 0;
+                foreach (var line in text.Split('\n'))
+                {
+                    var (valid, key, value) = SiiHelper.ParseLine(line);
+                    if (valid && key == "prefab_model")
+                    {
+                        var parts = value.Split('.');
+                        token = parts.Length < 2 ? 0 : ScsToken.StringToToken(SiiHelper.Trim(parts[1].Trim('{', ' ')));
+                    }
+                    else if (valid && key == "prefab_desc" && token != 0 && value.Contains('"'))
+                    {
+                        result[token] = value.Split('"')[1];
+                        token = 0;
+                    }
+                }
+            }
+            return result;
         }
 
         private static IEnumerable<string> SectorFiles()
@@ -290,13 +348,19 @@ namespace EuroNavExport
     {
         public sealed class Placed { public ulong Token, Node; public float[] Scale; }
 
+        public sealed class Junction { public ulong Node, Model, Variant, Profile; public uint Flags; }
+
+        public sealed class Area { public uint Flags; public ulong Rule; public ulong[] Nodes; }
+
         public sealed class Row { public ulong Scheme, Start, End; public float Length, Stretch; public uint Seed, Flags; }
 
         public readonly List<Placed> Models = new List<Placed>();
         public readonly List<Row> Rows = new List<Row>();
         public readonly List<KeyValuePair<ulong, double[]>> Nodes = new List<KeyValuePair<ulong, double[]>>();
-        /// <summary>Kereszteződés (első csomópontja) és a rá állított jelzőlámpa-készlet.</summary>
-        public readonly List<KeyValuePair<ulong, ulong>> Signals = new List<KeyValuePair<ulong, ulong>>();
+        /// <summary>Kereszteződések; a jelzők 19. bitje mondja meg, hogy a lámpák, sorompók megjelennek-e.</summary>
+        public readonly List<Junction> Junctions = new List<Junction>();
+        /// <summary>Forgalmi területek (jelzők, szabály, csomópontok); az 1. bit eltávolítja a lámpákat.</summary>
+        public readonly List<Area> Areas = new List<Area>();
         public string Error;
         public int Version;
 
@@ -409,15 +473,16 @@ namespace EuroNavExport
                     break;
                 case 4: // kereszteződés
                 {
-                    Skip(16);
+                    var junction = new Junction { Model = U64(), Variant = U64(), Flags = flags };
                     Array32(8);
                     n = Count(8);
                     var first = n > 0 ? BitConverter.ToUInt64(_d, _o) : 0;
                     Skip(n * 8);
                     Array32(8);
                     Skip(8 + 2 + n * 12);
-                    var profile = U64();
-                    if (profile != 0) Signals.Add(new KeyValuePair<ulong, ulong>(first, profile));
+                    junction.Node = first;
+                    junction.Profile = U64();
+                    Junctions.Add(junction);
                     break;
                 }
                 case 5: // modell
@@ -460,7 +525,17 @@ namespace EuroNavExport
                 case 35: Skip(16); Array32(8); break;
                 case 36: Sign(); break;
                 case 37: Skip(24); break;
-                case 38: Array32(8); Array32(8); Skip(12); break;
+                case 38: // forgalmi terület
+                {
+                    Array32(8);
+                    n = Count(8);
+                    var area = new Area { Flags = flags, Nodes = new ulong[n] };
+                    for (var i = 0; i < n; i++) area.Nodes[i] = U64();
+                    area.Rule = U64();
+                    Skip(4);
+                    Areas.Add(area);
+                    break;
+                }
                 case 39: Skip(16 * 12 + 4 + 8 + 4 + 3 * 11); Array32(20); Quad(); break;
                 case 40: // összetett elem: saját elemekkel és csomópontokkal
                     Skip(8);
