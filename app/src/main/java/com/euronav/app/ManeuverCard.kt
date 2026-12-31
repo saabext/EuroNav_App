@@ -53,7 +53,7 @@ fun ManeuverContent(guidance: Guidance, destination: String) {
                 fontWeight = FontWeight.ExtraBold,
                 maxLines = 1,
             )
-            val text = if (next.action == Action.ARRIVE && destination.isNotBlank()) "Cél: $destination" else next.text
+            val text = if (next.action == Action.ARRIVE && destination.isNotBlank()) destination else next.text
             Text(text, color = Soft, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         guidance.then?.let {

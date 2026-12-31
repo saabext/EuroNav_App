@@ -27,7 +27,7 @@ class RouteTest {
         val bytes = ByteArrayOutputStream()
         DataOutputStream(bytes).run {
             writeBytes("ENRG")
-            listOf(2, vertices.size, edges.size, 0).forEach { writeInt(it) }
+            listOf(3, vertices.size, edges.size, 0).forEach { writeInt(it) }
             vertices.forEach { (x, z) -> writeInt(x * 10); writeInt(z * 10) }
             vertices.forEach { writeByte(1) }
             edges.forEach { (a, b, cost, ferry) ->
@@ -44,6 +44,10 @@ class RouteTest {
             writeInt(-1); writeShort(0)
             writeInt(1); writeShort(1)
             writeByte(Action.KEEP_RIGHT.ordinal); writeByte(0); writeShort(12); writeFloat(20f)
+            writeByte(1); writeInt(2)
+            writeInt(1)
+            writeUTF("tree_et")
+            writeInt(9000); writeInt(100)
             writeByte(1); writeInt(2)
         }
         return RoadGraph.read(ByteArrayInputStream(bytes.toByteArray()))

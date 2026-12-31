@@ -14,6 +14,14 @@ data class Telemetry(
     val routeSeconds: Double = 0.0,
     val destinationCity: String = "",
     val destinationCompany: String = "",
+    val destinationCompanyId: String = "",
+    val sourceCity: String = "",
+    val sourceCompany: String = "",
+    val sourceCompanyId: String = "",
+    val cargo: String = "",
+    val trailerAttached: Boolean = false,
+    /** null, ha a híd régebbi, és ezt nem küldi. */
+    val cargoLoaded: Boolean? = null,
     val paused: Boolean = false,
 )
 

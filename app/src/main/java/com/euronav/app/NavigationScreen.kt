@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
@@ -57,7 +58,7 @@ fun NavigationScreen(
             }
             val notice = navigator.status
             TopCard(
-                telemetry, connected, tiles.info != null, tiles.error, notice, navigator.guidance, place, colors,
+                telemetry, connected, tiles.info != null, tiles.error, notice, navigator.guidance, navigator.target, place, colors,
                 Modifier.align(Alignment.TopCenter),
             )
 
@@ -79,7 +80,7 @@ fun NavigationScreen(
                     SpeedLimit(limit)
                     Spacer(Modifier.height(10.dp))
                 }
-                BottomBar(telemetry, connected, colors)
+                BottomBar(telemetry, connected, navigator.target, colors)
             }
         }
     }
@@ -93,6 +94,7 @@ private fun TopCard(
     mapError: String?,
     routeNotice: String?,
     guidance: Guidance?,
+    target: JobTarget?,
     place: String?,
     colors: Palette,
     modifier: Modifier,
@@ -112,10 +114,7 @@ private fun TopCard(
             title = place ?: "Országúton"
             detail = when {
                 telemetry.paused -> "A játék szünetel"
-                telemetry.destinationCity.isNotBlank() ->
-                    listOf("Cél: ${telemetry.destinationCity}", telemetry.destinationCompany)
-                        .filter { it.isNotBlank() }
-                        .joinToString(" · ")
+                target != null -> target.label
                 else -> "Nincs aktív fuvar"
             }
         }
@@ -128,7 +127,7 @@ private fun TopCard(
             .padding(horizontal = 20.dp, vertical = 14.dp),
     ) {
         if (connected && hasMap && guidance != null) {
-            ManeuverContent(guidance, telemetry.destinationCity)
+            ManeuverContent(guidance, target?.label.orEmpty())
         } else {
             Text(title, color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold)
             Text(detail, color = Color(0xFFD5DCEC), fontSize = 15.sp)
@@ -173,12 +172,12 @@ private fun SpeedLimit(limit: Int) {
 }
 
 @Composable
-private fun BottomBar(telemetry: Telemetry, connected: Boolean, colors: Palette) {
+private fun BottomBar(telemetry: Telemetry, connected: Boolean, target: JobTarget?, colors: Palette) {
     val shape = RoundedCornerShape(22.dp)
     val hasRoute = connected && telemetry.routeMeters > 0
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Column(
-            modifier = Modifier.width(92.dp).height(104.dp).shadow(6.dp, shape).background(colors.card, shape),
+            modifier = Modifier.width(92.dp).height(122.dp).shadow(6.dp, shape).background(colors.card, shape),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
@@ -187,10 +186,20 @@ private fun BottomBar(telemetry: Telemetry, connected: Boolean, colors: Palette)
             Text("km/h", color = colors.sub, fontSize = 13.sp)
         }
         Column(
-            modifier = Modifier.weight(1f).height(104.dp).shadow(6.dp, shape).background(colors.card, shape)
+            modifier = Modifier.weight(1f).height(122.dp).shadow(6.dp, shape).background(colors.card, shape)
                 .padding(horizontal = 20.dp),
             verticalArrangement = Arrangement.Center,
         ) {
+            if (connected && target != null) {
+                Text(
+                    target.label,
+                    color = colors.ink,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
             val time = if (hasRoute) formatDuration((telemetry.routeSeconds / 60).roundToInt()) else "Nincs útvonal"
             Text(time, color = colors.eta, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold)
             if (hasRoute) {

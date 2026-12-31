@@ -21,10 +21,11 @@ import kotlin.coroutines.coroutineContext
 
 private const val REPLAN_MILLIS = 4000L
 private const val OFF_ROUTE_FRAMES = 30
+private const val ARRIVED_WITHIN = 60.0
 
 /** Az úthálózat letöltése a hídról, útvonaltervezés és újratervezés a telemetria alapján. */
 class Navigator(context: Context, private val scope: CoroutineScope) {
-    private val saved = File(context.filesDir, "route2.bin")
+    private val saved = File(context.filesDir, "route3.bin")
     private val http = OkHttpClient.Builder()
         .connectTimeout(3, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
@@ -32,7 +33,9 @@ class Navigator(context: Context, private val scope: CoroutineScope) {
 
     private var graph by mutableStateOf<RoadGraph?>(null)
     private var planning: Job? = null
-    private var plannedFor = ""
+    private val jobs = JobTracker()
+    private var plannedFor: JobTarget? = null
+    private var company: Company? = null
     private var plannedAt = 0L
     private var offFrames = 0
 
@@ -47,6 +50,10 @@ class Navigator(context: Context, private val scope: CoroutineScope) {
     var guidance by mutableStateOf<Guidance?>(null)
         private set
 
+    /** Ahová most vezet: felvétel vagy lerakodás. */
+    var target by mutableStateOf<JobTarget?>(null)
+        private set
+
     /** Rövid tájékoztatás, ha nincs (még) útvonal. */
     var status by mutableStateOf<String?>(null)
         private set
@@ -59,11 +66,11 @@ class Navigator(context: Context, private val scope: CoroutineScope) {
         status = "Úthálózat betöltése…"
         while (graph == null) {
             graph = withContext(Dispatchers.IO) {
-                download("http://$host:25555/tiles/route2.bin")
+                download("http://$host:25555/tiles/route3.bin")
                 readSaved()
             }
             if (graph == null) {
-                status = "Nincs útvonalfájl (route2.bin a tiles mappában)"
+                status = "Nincs útvonalfájl (route3.bin a tiles mappában)"
                 delay(10_000)
             }
         }
@@ -96,7 +103,8 @@ class Navigator(context: Context, private val scope: CoroutineScope) {
         route = null
         segment = 0
         guidance = null
-        plannedFor = ""
+        plannedFor = null
+        company = null
         plannedAt = 0
         offFrames = 0
     }
@@ -104,20 +112,26 @@ class Navigator(context: Context, private val scope: CoroutineScope) {
     /** Minden telemetria-keretnél hívandó. */
     fun update(telemetry: Telemetry, cities: List<City>) {
         val network = graph ?: return
-        val city = findCity(cities, telemetry.destinationCity)
-        if (city == null) {
+        val wanted = jobs.target(telemetry)
+        target = wanted
+        val city = wanted?.let { findCity(cities, it.city) }
+        if (wanted == null || city == null) {
             clear()
-            status = if (telemetry.destinationCity.isBlank() || cities.isEmpty()) {
-                null
-            } else {
-                "Ismeretlen célváros: ${telemetry.destinationCity}"
-            }
+            status = if (wanted == null || cities.isEmpty()) null else "Ismeretlen város: ${wanted.city}"
             return
         }
-        if (city.name != plannedFor) {
+        if (wanted != plannedFor) {
             clear()
-            plannedFor = city.name
-            plan(network, telemetry, city)
+            plannedFor = wanted
+            company = findCompany(network.companies, wanted, city)
+        }
+        val site = company
+        if (site != null && network.distanceTo(site, telemetry.x, telemetry.z) < ARRIVED_WITHIN) {
+            // A telephelyen belül nincs mit tervezni.
+            planning?.cancel()
+            route = null
+            guidance = null
+            status = "Megérkeztél"
             return
         }
         val current = route
@@ -142,9 +156,13 @@ class Navigator(context: Context, private val scope: CoroutineScope) {
         plannedAt = System.currentTimeMillis()
         if (route == null) status = "Útvonal tervezése…"
         planning = scope.launch {
-            val result = withContext(Dispatchers.Default) {
-                network.route(telemetry.x, telemetry.z, telemetry.heading, city.x, city.z)
-                    .also { coroutineContext.ensureActive() }
+            val site = company
+            val (result, exact) = withContext(Dispatchers.Default) {
+                val t = telemetry
+                val gate = site?.let { network.route(t.x, t.z, t.heading, it) }
+                val found = gate ?: network.route(t.x, t.z, t.heading, city.x, city.z)
+                coroutineContext.ensureActive()
+                found to (gate != null)
             }
             plannedAt = System.currentTimeMillis()
             offFrames = 0
@@ -152,7 +170,7 @@ class Navigator(context: Context, private val scope: CoroutineScope) {
                 route = result
                 segment = 0
                 guidance = guidance(result.maneuvers, 0.0)
-                status = null
+                status = if (exact) null else "A cég pontos helye nem ismert, a városig vezetlek"
             } else if (route == null) {
                 status = "Innen nem találok útvonalat"
             }

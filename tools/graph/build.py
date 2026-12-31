@@ -2,7 +2,7 @@ from geo import *
 import pickle,time,heapq
 import turns
 def side_dir(r_look): pass
-def vehicle(l): return 'road.' in l or 'slow_road' in l
+def vehicle(l): return 'road.' in l or 'slow_road' in l or 'no_vehicles' in l  # no_vehicles: csak gépi forgalom nincs rajta
 def key_grid(p): return (int(p[0]//2),int(p[1]//2))
 # 0. a játékos elől elzárt részek kihagyása
 # A térképen rejtett utak díszletek (AI-forgalom, lezárt ágak), a DLC-hez kötöttek a DLC nélkül le vannak zárva.
@@ -139,6 +139,7 @@ for df,pts,ports,it in prefs:
         APP.append((ls,ex))
 for ri,(r,c) in enumerate(zip(d['roads'],centers)):
     h=hand[ri] or 1
+    private=all('no_vehicles' in x for x in LOOKS[r['l']]['left']+LOOKS[r['l']]['right'])
     ln=[(x*h if hand_needed.get(r['l']) else x,f) for x,f in lanes[r['l']]]
     for fw in (True,False):
         lats=sorted(x for x,f in ln if f==fw)
@@ -156,7 +157,7 @@ for ri,(r,c) in enumerate(zip(d['roads'],centers)):
             for j,b in enumerate(lats):
                 if abs(i-j)>1: continue
                 pts=lane_pts(a,b)
-                E.append((port(u0,pts[0]),port(u1,pts[-1]),pts,0 if i==j else 2))
+                E.append((port(u0,pts[0]),port(u1,pts[-1]),pts,5 if private else 0 if i==j else 2))
 # 4. egy sávnyi elcsúszások áthidalása ugyanazon a csomóponton, menetirány szerint
 out=collections.defaultdict(list); inn=collections.defaultdict(list)
 def hdg(a,b):

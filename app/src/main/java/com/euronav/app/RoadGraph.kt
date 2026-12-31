@@ -37,6 +37,7 @@ class Route(
 private const val CELL = 100.0
 private const val SNAP_NEAR = 12.0
 private const val SNAP_FAR = 120.0
+private const val SNAP_YARD = 350.0
 private val GOAL_RADII = doubleArrayOf(300.0, 800.0, 2000.0)
 
 /** Egy kereszteződés bejárata: mely sávjaiból mely kijáratok érhetők el. */
@@ -48,7 +49,7 @@ private const val FLAG_FERRY: Byte = 1
 private const val FLAG_U_TURN: Byte = 2
 private const val EXIT_SEARCH = 40
 
-/** A `route2.bin` sávszintű, irányított úthálózat és az útvonalkeresés rajta (A*). */
+/** A `route3.bin` sávszintű, irányított úthálózat és az útvonalkeresés rajta (A*). */
 class RoadGraph private constructor(
     private val vertexX: FloatArray,
     private val vertexZ: FloatArray,
@@ -62,6 +63,7 @@ class RoadGraph private constructor(
     private val first: IntArray,
     private val inner: FloatArray,
     approachList: List<Approach>,
+    val companies: List<Company>,
 ) {
     val vertexCount: Int get() = vertexX.size
     val edgeCount: Int get() = from.size
@@ -157,16 +159,44 @@ class RoadGraph private constructor(
         (0 until vertexCount).any { main[it] == 1.toByte() && hypot(vertexX[it] - x, vertexZ[it] - z) <= radius }
     }
 
+    /** Útvonal a cég kapujáig. */
+    fun route(x: Double, z: Double, heading: Double, company: Company): Route? =
+        if (company.gates.isEmpty()) null else route(x, z, heading, company.x, company.z, company.gates)
+
+    /** Mennyire vagyunk a cég telephelyétől. */
+    fun distanceTo(company: Company, x: Double, z: Double): Double = min(
+        hypot(company.x - x, company.z - z),
+        company.gates.minOfOrNull { hypot(vertexX[it] - x, vertexZ[it] - z) } ?: Double.MAX_VALUE,
+    )
+
     /**
-     * Útvonal a kamiontól a cél (város) környékéig.
+     * Útvonal a kamiontól a cél (város) környékéig, vagy ha meg vannak adva, a `gates` csúcsok egyikéig.
      * @param heading radiánban, északtól az óramutató járása szerint
      */
-    fun route(x: Double, z: Double, heading: Double, goalX: Double, goalZ: Double): Route? {
-        val sources = starts(x, z, heading, SNAP_NEAR, false)
-            .ifEmpty { starts(x, z, heading, SNAP_FAR, false) }
-            .ifEmpty { starts(x, z, heading, SNAP_FAR, true) }
-        if (sources.isEmpty()) return null
-        val radius = goalRadius(goalX, goalZ) ?: return null
+    fun route(
+        x: Double,
+        z: Double,
+        heading: Double,
+        goalX: Double,
+        goalZ: Double,
+        gates: IntArray? = null,
+    ): Route? {
+        // Előbb a saját sávunkból; telephelyről vagy zsákutcából tágabb körben, végül bármely irányban.
+        val attempts = listOf(SNAP_NEAR to false, SNAP_FAR to false, SNAP_FAR to true, SNAP_YARD to true)
+        for ((radius, anyDirection) in attempts) {
+            val sources = starts(x, z, heading, radius, anyDirection)
+            if (sources.isNotEmpty()) search(sources, goalX, goalZ, gates)?.let { return it }
+        }
+        return null
+    }
+
+    private fun search(sources: List<Start>, goalX: Double, goalZ: Double, gates: IntArray?): Route? {
+        // A becslés alsó korlát marad, ha a sugár lefedi az összes célcsúcsot.
+        val radius = gates?.maxOf { hypot(vertexX[it] - goalX, vertexZ[it] - goalZ) }
+            ?: goalRadius(goalX, goalZ) ?: return null
+        fun isGoal(v: Int) = if (gates != null) v in gates else {
+            main[v] == 1.toByte() && hypot(vertexX[v] - goalX, vertexZ[v] - goalZ) <= radius
+        }
 
         fun heuristic(v: Int): Float {
             val dx = vertexX[v] - goalX
@@ -192,7 +222,7 @@ class RoadGraph private constructor(
             val v = queue.poll()
             if (done[v]) continue
             done[v] = true
-            if (main[v] == 1.toByte() && hypot(vertexX[v] - goalX, vertexZ[v] - goalZ) <= radius) {
+            if (isGoal(v)) {
                 goal = v
                 break
             }
@@ -278,12 +308,12 @@ class RoadGraph private constructor(
     }
 
     companion object {
-        /** A már kitömörített `route2.bin` beolvasása. */
+        /** A már kitömörített `route3.bin` beolvasása. */
         fun read(stream: InputStream): RoadGraph {
             val input = DataInputStream(stream)
             val magic = ByteArray(4).also { input.readFully(it) }
             require(String(magic) == "ENRG") { "Nem útvonalfájl" }
-            require(input.readInt() == 2) { "Ismeretlen útvonalfájl-verzió" }
+            require(input.readInt() == 3) { "Ismeretlen útvonalfájl-verzió" }
             val vertices = input.readInt()
             val edges = input.readInt()
             val innerCount = input.readInt()
@@ -342,7 +372,13 @@ class RoadGraph private constructor(
                 }
                 Approach(vertexIds, masks, exits)
             }
-            return RoadGraph(vx, vz, main, from, to, cost, flags, first, inner, approaches)
+            val companies = List(input.readInt()) {
+                val id = input.readUTF()
+                val x = input.readInt() / 10.0
+                val z = input.readInt() / 10.0
+                Company(id, x, z, IntArray(input.readUnsignedByte()) { input.readInt() })
+            }
+            return RoadGraph(vx, vz, main, from, to, cost, flags, first, inner, approaches, companies)
         }
     }
 }

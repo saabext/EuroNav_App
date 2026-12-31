@@ -1,9 +1,10 @@
-"""A graph.pkl-ből tömör route2.bin készül az alkalmazásnak (gzip, big-endian).
+"""A graph.pkl-ből tömör route3.bin készül az alkalmazásnak (gzip, big-endian).
 Fejléc: 'ENRG', verzió, csúcsszám, élszám, belső pontok száma.
 Csúcs x,z (int32, 0,1 egység), csúcsjelző (1 = fő hálózat), élek: honnan, hova (int32), költség (float32),
 jelző (1 = komp, 2 = megfordulás), belső pontok száma (uint16); a belső pontok (int32 párok);
 végül a kereszteződés-megközelítések: sávok (csúcs, elérhető kijáratok bitjei) és kijáratok (turns.py szerinti utasítás,
-körforgalmi kijáratszám, szög, elágazás távolsága, csúcsok)."""
+körforgalmi kijáratszám, szög, elágazás távolsága, csúcsok);
+cégtelephelyek: azonosító, hely, a kapu csúcsai."""
 import pickle,math,collections,json,gzip,struct,sys
 from array import array
 V,E=pickle.load(open('graph.pkl','rb')); APP=pickle.load(open('app.pkl','rb'))
@@ -11,7 +12,7 @@ keep_v={v for ls,ex in APP for v,_ in ls}|{v for ls,ex in APP for e in ex for v 
 d=json.load(gzip.open('RoadData.json.gz','rt'))
 def plen(p): return sum(math.dist(a,b) for a,b in zip(p,p[1:]))
 # él: [honnan, hova, pontok, költség, komp]
-E=[[a,b,p,plen(p)+{2:8,4:600}.get(k,0),1 if k==3 else 2 if k==4 else 0] for a,b,p,k in E if a!=b or plen(p)>2]
+E=[[a,b,p,plen(p)*(3 if k==5 else 1)+{2:8,4:600}.get(k,0),1 if k==3 else 2 if k==4 else 0] for a,b,p,k in E if a!=b or plen(p)>2]
 def scc(n,adj):
     idx=[0]*n;low=[0]*n;on=bytearray(n);st=[];comp=[-1]*n;c=0;t=1
     for s in range(n):
@@ -78,6 +79,34 @@ def reach(adj):
     return got
 fw,bw=reach(out),reach(inn)
 E=[e for e in E if (fw[e[0]] or bw[e[0]]) and (fw[e[1]] or bw[e[1]])]
+# cégtelephelyek: a telephely elemének kapujához tartozó, a fő hálózatból elérhető csúcsok
+PG,_=pickle.load(open('ports.pkl','rb')); N=d['nodes']; DEFS=d['prefabDefs']
+pgrid=collections.defaultdict(list)
+for it in d['prefabs']:
+    if it.get('hidden'): continue
+    pts=[N[u][:2] for u in it['n']]
+    cx,cz=sum(p[0] for p in pts)/len(pts),sum(p[1] for p in pts)/len(pts)
+    pgrid[(int(cx//300),int(cz//300))].append((it,pts))
+hasin={e[1] for e in E}; vgrid=collections.defaultdict(list)
+for v in hasin:
+    if fw[v]: vgrid[(int(V[v][0]//300),int(V[v][1]//300))].append(v)
+COMP=[]; how=collections.Counter(); gap=[]
+for c in json.load(open('Overlays.json',encoding='utf-8-sig')):
+    if c['Type']!='Company': continue
+    p=(c['X'],c['Y']); gx,gz=int(p[0]//300),int(p[1]//300)
+    cells=[(gx+a,gz+b) for a in (-1,0,1) for b in (-1,0,1)]
+    near=sorted(((min(math.dist(p,q) for q in pts),n,it) for n,(it,pts) in enumerate(t for g in cells for t in pgrid.get(g,()))),key=lambda t:t[:2])
+    goal=[]
+    if near and near[0][0]<60:  # a cég ikonja a saját telephely-elemének csomópontjánál van
+        goal=[v for u in near[0][2]['n'] for v in PG.get(u,()) if fw[v] and v in hasin]
+        if goal: how['kapu']+=1
+    if not goal:
+        cand=sorted((math.dist(V[v],p),v) for g in cells for v in vgrid.get(g,()))[:4]
+        goal=[v for q,v in cand if q<cand[0][0]+15]; how['legközelebbi út' if goal else 'nincs út']+=1
+    if goal: gap.append(min(math.dist(V[v],p) for v in goal))
+    COMP.append((c['Name'],p,goal[:255]))
+gap.sort(); print('telephelyek',dict(how),'távolság medián',round(gap[len(gap)//2]),'p95',round(gap[int(len(gap)*.95)]),'max',round(gap[-1]))
+keep_v|={v for _,_,g in COMP for v in g}
 # láncok összevonása (egy be, egy ki)
 ine=collections.defaultdict(set); oute=collections.defaultdict(set)
 for i,e in enumerate(E): oute[e[0]].add(i); ine[e[1]].add(i)
@@ -132,7 +161,24 @@ def app_bytes():
             out+=struct.pack('>BBhfB',a,no,ang,off,len(vs))+b''.join(struct.pack('>i',v) for v in vs)
     print('megközelítés',n)
     return struct.pack('>i',n)+bytes(out)
-raw=b'ENRG'+struct.pack('>iiii',2,len(order),len(rows),npts)+be(vx)+flags+bytes(edges)+be(inner)+app_bytes()
-with gzip.open('route2.bin','wb',6) as f: f.write(raw)
+def company_bytes():
+    out=bytearray(struct.pack('>i',len(COMP)))
+    for name,p,goal in COMP:
+        b=name.encode(); g=[used[v] for v in goal if v in used]
+        out+=struct.pack('>H',len(b))+b+struct.pack('>iiB',round(p[0]*10),round(p[1]*10),len(g))+b''.join(struct.pack('>i',v) for v in g)
+    return bytes(out)
+raw=b'ENRG'+struct.pack('>iiii',3,len(order),len(rows),npts)+be(vx)+flags+bytes(edges)+be(inner)+app_bytes()+company_bytes()
+with gzip.open('route3.bin','wb',6) as f: f.write(raw)
 import os
-print('csúcs',len(order),'él',len(rows),'pont',npts,'nyers MB',len(raw)/1e6,'tömörítve MB',os.path.getsize('route2.bin')/1e6,'fő hálózat',sum(flags)/len(flags))
+print('csúcs',len(order),'él',len(rows),'pont',npts,'nyers MB',len(raw)/1e6,'tömörítve MB',os.path.getsize('route3.bin')/1e6,'fő hálózat',sum(flags)/len(flags))
+if '-v' in sys.argv:
+    C=json.load(open('Cities.json'))
+    allp=[(it,[N[u][:2] for u in it['n']]) for it in d['prefabs']]
+    k=0
+    for name,p,g in COMP:
+        q=min((math.dist(V[v],p) for v in g),default=9999)
+        if q>150:
+            k+=1
+            m,it=min(((min(math.dist(p,a) for a in pts),it) for it,pts in allp if abs(pts[0][0]-p[0])<900 and abs(pts[0][1]-p[1])<900),key=lambda t:t[0],default=(0,None))
+            if k%6==0: print(name,round(q),min(C,key=lambda c:math.dist((c['X'],c['Y']),p))['Name'],'legközelebbi elem',round(m),it and (DEFS[it['p']]['file'],len(it['n']),'rejtett' if it.get('hidden') else '',it.get('dlc',0)))
+    print('150 felett',k)

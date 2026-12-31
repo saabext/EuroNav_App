@@ -91,6 +91,13 @@ class BridgeClient(
             routeSeconds = nav.optDouble("timeRemainingSeconds", 0.0),
             destinationCity = job.optString("destinationCity", ""),
             destinationCompany = job.optString("destinationCompany", ""),
+            destinationCompanyId = job.optString("destinationCompanyId", ""),
+            sourceCity = job.optString("sourceCity", ""),
+            sourceCompany = job.optString("sourceCompany", ""),
+            sourceCompanyId = job.optString("sourceCompanyId", ""),
+            cargo = job.optString("cargo", ""),
+            trailerAttached = root.optJSONObject("trailer")?.optBoolean("attached", false) ?: false,
+            cargoLoaded = if (job.has("cargoLoaded")) job.optBoolean("cargoLoaded") else null,
             paused = root.optBoolean("gamePaused", false),
         )
     } catch (e: Exception) {
