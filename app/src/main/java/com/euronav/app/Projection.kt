@@ -22,4 +22,15 @@ data class MapInfo(
         val wanted = ceil(ln((x2 - x1) / (tileSize * unitsPerPixel)) / ln(2.0)).toInt()
         return wanted.coerceIn(minZoom, maxZoom)
     }
+
+    /** Mint a [zoomFor], de visszalép, amíg a látott terület csempéi beleférnek a keretbe. */
+    fun zoomForView(unitsPerPixel: Double, radius: Double, maxTiles: Int): Int {
+        var zoom = zoomFor(unitsPerPixel)
+        while (zoom > minZoom &&
+            (2 * radius / tileSpanX(zoom) + 1) * (2 * radius / tileSpanY(zoom) + 1) > maxTiles
+        ) {
+            zoom--
+        }
+        return zoom
+    }
 }

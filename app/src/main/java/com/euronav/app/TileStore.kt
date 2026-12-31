@@ -36,6 +36,9 @@ class TileStore(context: Context, private val scope: CoroutineScope) {
     private val failedAt = HashMap<String, Long>()
     private var host = ""
 
+    @Volatile
+    private var lastFailure = ""
+
     var info by mutableStateOf<MapInfo?>(null)
         private set
 
@@ -48,12 +51,20 @@ class TileStore(context: Context, private val scope: CoroutineScope) {
         info = null
         memory.evictAll()
         failedAt.clear()
+        error = null
         if (newHost.isBlank()) return
         while (info == null) {
             info = withContext(Dispatchers.IO) { fetchInfo(newHost) }
             if (info == null) delay(3000)
         }
     }
+
+    /** Hibaüzenet a legutóbbi sikertelen letöltésről; siker esetén törlődik. */
+    var error by mutableStateOf<String?>(null)
+        private set
+
+    /** Csak a memóriából olvas, letöltést nem indít. */
+    fun peek(zoom: Int, x: Int, y: Int): ImageBitmap? = memory.get("$host/$zoom/$x/$y")
 
     /** A memóriában lévő csempét adja vissza; ha nincs, elindítja a letöltést. */
     fun get(zoom: Int, x: Int, y: Int): ImageBitmap? {
@@ -70,7 +81,9 @@ class TileStore(context: Context, private val scope: CoroutineScope) {
             pending.remove(key)
             if (bitmap == null) {
                 failedAt[key] = System.currentTimeMillis()
+                error = "Nem jön meg a csempe: $zoom/$x/$y ($lastFailure)"
             } else {
+                error = null
                 memory.put(key, bitmap)
                 version++
             }
@@ -82,8 +95,12 @@ class TileStore(context: Context, private val scope: CoroutineScope) {
         fun request(cacheOnly: Boolean): ByteArray? = try {
             val builder = Request.Builder().url(url)
             if (cacheOnly) builder.cacheControl(CacheControl.FORCE_CACHE)
-            http.newCall(builder.build()).execute().use { if (it.isSuccessful) it.body?.bytes() else null }
+            http.newCall(builder.build()).execute().use {
+                if (!it.isSuccessful && !cacheOnly) lastFailure = "HTTP ${it.code}"
+                if (it.isSuccessful) it.body?.bytes() else null
+            }
         } catch (e: Exception) {
+            if (!cacheOnly) lastFailure = e.javaClass.simpleName
             null
         }
         return request(false) ?: request(true)

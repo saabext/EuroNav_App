@@ -50,7 +50,7 @@ fun NavigationScreen(
         MapView(telemetry, tiles, night, unitsPerDp, freeView, onFreeView, onZoomBy)
 
         Box(Modifier.fillMaxSize().safeDrawingPadding().padding(12.dp)) {
-            TopCard(telemetry, connected, tiles.info != null, colors, Modifier.align(Alignment.TopCenter))
+            TopCard(telemetry, connected, tiles.info != null, tiles.error, colors, Modifier.align(Alignment.TopCenter))
 
             Column(
                 modifier = Modifier.align(Alignment.CenterEnd),
@@ -81,6 +81,7 @@ private fun TopCard(
     telemetry: Telemetry,
     connected: Boolean,
     hasMap: Boolean,
+    mapError: String?,
     colors: Palette,
     modifier: Modifier,
 ) {
@@ -113,6 +114,9 @@ private fun TopCard(
     ) {
         Text(title, color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold)
         Text(detail, color = Color(0xFFD5DCEC), fontSize = 15.sp)
+        if (connected && mapError != null) {
+            Text(mapError, color = Color(0xFFFFC53D), fontSize = 12.sp)
+        }
     }
 }
 

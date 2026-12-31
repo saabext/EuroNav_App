@@ -33,6 +33,7 @@ import kotlin.math.hypot
 
 private const val TRUCK_Y = 0.68f
 private const val TILT_DEGREES = 40f
+private const val MAX_TILES = 100
 
 /** Döntött, menetirányba forgó térkép a kamionnal. */
 @Composable
@@ -102,13 +103,13 @@ fun MapView(
                 val info = tiles.info ?: return@Canvas
                 val anchor = Offset(size.width / 2f, size.height * anchorFraction)
                 val unitsPerPx = unitsPerDp / density
-                val zoom = info.zoomFor(unitsPerPx)
+                val radius = hypot(size.width / 2f, anchor.y) * unitsPerPx
+                val zoom = info.zoomForView(unitsPerPx, radius, MAX_TILES)
                 val spanX = info.tileSpanX(zoom)
                 val spanY = info.tileSpanY(zoom)
                 val centerX = freeView?.x ?: telemetry.x
                 val centerZ = freeView?.z ?: telemetry.z
                 val bearing = freeView?.bearing ?: telemetry.heading
-                val radius = hypot(size.width / 2f, anchor.y) * unitsPerPx
                 val last = (1 shl zoom) - 1
                 val fromX = floor((centerX - radius - info.x1) / spanX).toInt().coerceIn(0, last)
                 val toX = floor((centerX + radius - info.x1) / spanX).toInt().coerceIn(0, last)
@@ -122,18 +123,43 @@ fun MapView(
                 val width = ceil(spanX / unitsPerPx).toInt() + 1
                 val height = ceil(spanY / unitsPerPx).toInt() + 1
 
+                // A kamionhoz legközelebbi csempék jönnek először.
+                val midX = (centerX - info.x1) / spanX - 0.5
+                val midY = (centerZ - info.y1) / spanY - 0.5
+                val visible = (fromX..toX)
+                    .flatMap { tx -> (fromY..toY).map { ty -> tx to ty } }
+                    .sortedBy { (tx, ty) -> (tx - midX) * (tx - midX) + (ty - midY) * (ty - midY) }
+
+                // Durva előkép: kevés, nagy csempe, amely azonnal kitölti a területet.
+                val coarse = (zoom - 3).coerceAtLeast(info.minZoom)
+                val step = zoom - coarse
+                if (step > 0) {
+                    visible.map { (tx, ty) -> (tx shr step) to (ty shr step) }
+                        .distinct()
+                        .forEach { (px, py) -> tiles.get(coarse, px, py) }
+                }
+
                 withTransform({
                     rotate(-Math.toDegrees(bearing).toFloat(), anchor)
                 }) {
-                    for (tx in fromX..toX) {
-                        for (ty in fromY..toY) {
-                            val image = tiles.get(zoom, tx, ty) ?: continue
-                            val left = anchor.x + (info.x1 + tx * spanX - centerX) / unitsPerPx
-                            val top = anchor.y + (info.y1 + ty * spanY - centerZ) / unitsPerPx
+                    for ((tx, ty) in visible) {
+                        val left = anchor.x + (info.x1 + tx * spanX - centerX) / unitsPerPx
+                        val top = anchor.y + (info.y1 + ty * spanY - centerZ) / unitsPerPx
+                        val offset = IntOffset(floor(left).toInt(), floor(top).toInt())
+                        val target = IntSize(width, height)
+                        val image = tiles.get(zoom, tx, ty)
+                        if (image != null) {
+                            drawImage(image, dstOffset = offset, dstSize = target, colorFilter = filter)
+                        } else if (step > 0) {
+                            val parent = tiles.peek(coarse, tx shr step, ty shr step) ?: continue
+                            val parts = 1 shl step
+                            val part = IntSize(parent.width / parts, parent.height / parts)
                             drawImage(
-                                image = image,
-                                dstOffset = IntOffset(floor(left).toInt(), floor(top).toInt()),
-                                dstSize = IntSize(width, height),
+                                image = parent,
+                                srcOffset = IntOffset((tx % parts) * part.width, (ty % parts) * part.height),
+                                srcSize = part,
+                                dstOffset = offset,
+                                dstSize = target,
                                 colorFilter = filter,
                             )
                         }

@@ -37,4 +37,11 @@ class ModelTest {
         assertEquals(-20.0, view.x, 1e-9)
         assertEquals(0.0, view.z, 1e-9)
     }
+
+    @Test
+    fun farViewUsesCoarserTiles() {
+        val info = MapInfo(0.0, 65536.0, 0.0, 65536.0, 256, 0, 8)
+        assertEquals(8, info.zoomForView(1.0, 1000.0, 100))
+        assertEquals(6, info.zoomForView(1.0, 4000.0, 100))
+    }
 }
