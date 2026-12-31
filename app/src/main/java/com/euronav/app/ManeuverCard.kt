@@ -110,6 +110,8 @@ private fun ManeuverIcon(maneuver: Maneuver, modifier: Modifier) {
             Action.ROUNDABOUT -> roundabout(maneuver.angle.toFloat(), Color.White, width)
             Action.FERRY -> ferry(Color.White, width)
             Action.ARRIVE -> flag(Color.White, width)
+            Action.PARKING -> parking(center, size.minDimension / 26f, fuel = false)
+            Action.REST_AREA -> parking(center, size.minDimension / 42f, fuel = true)
             else -> bentArrow(arrowAngle(maneuver.action).toFloat(), Color.White, width)
         }
     }

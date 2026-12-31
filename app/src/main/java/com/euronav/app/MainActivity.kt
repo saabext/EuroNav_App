@@ -122,6 +122,10 @@ private fun App() {
     LaunchedEffect(host) { details.load(host) }
     LaunchedEffect(host) { navigator.loadSigns(host) }
 
+    LaunchedEffect(navigator.restNeed) {
+        if (navigator.restNeed != RestNeed.NONE) beep()
+    }
+
     // Átjárónként egyszer szól, amikor 600 méteren belülre érünk; álló kamionnál nem.
     val crossingAhead = link == Link.LIVE && navigator.crossingDistance != null
     LaunchedEffect(crossingAhead) {

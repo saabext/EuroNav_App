@@ -22,6 +22,9 @@ data class JobTarget(
 class JobTracker {
     private var pickedUp: String? = null
 
+    /** A lerakodás helye, a felvételtől függetlenül. */
+    fun delivery(t: Telemetry) = JobTarget(false, t.destinationCity, t.destinationCompany, t.destinationCompanyId)
+
     fun target(t: Telemetry): JobTarget? {
         if (t.destinationCity.isBlank()) {
             pickedUp = null

@@ -27,7 +27,7 @@ class RouteTest {
         val bytes = ByteArrayOutputStream()
         DataOutputStream(bytes).run {
             writeBytes("ENRG")
-            listOf(3, vertices.size, edges.size, 0).forEach { writeInt(it) }
+            listOf(4, vertices.size, edges.size, 0).forEach { writeInt(it) }
             vertices.forEach { (x, z) -> writeInt(x * 10); writeInt(z * 10) }
             vertices.forEach { writeByte(1) }
             edges.forEach { (a, b, cost, ferry) ->
@@ -49,6 +49,10 @@ class RouteTest {
             writeUTF("tree_et")
             writeInt(9000); writeInt(100)
             writeByte(1); writeInt(2)
+            writeInt(1)
+            writeByte(4)
+            writeInt(5000); writeInt(200)
+            writeByte(1); writeInt(1)
         }
         return RoadGraph.read(ByteArrayInputStream(bytes.toByteArray()))
     }
@@ -128,5 +132,25 @@ class RouteTest {
         assertEquals(500.0, g.nextCrossing(signs(800.0, 5.0), 300.0, 2.0, east)!!, 0.1)
         assertEquals(null, g.nextCrossing(signs(200.0, 5.0), 300.0, 2.0, east))
         assertEquals(null, g.nextCrossing(signs(800.0, 5.0), 300.0, 2.0, -east))
+    }
+
+    @Test
+    fun restStopIsPutIntoRoute() {
+        val g = graph()
+        val direct = g.route(100.0, 0.0, east, 1000.0, 1000.0)!!
+        val ahead = g.stopAhead(direct, 0.0, emptySet(), false)!!
+        assertEquals(400.0, ahead.at, 0.1)
+        assertEquals(0.0, ahead.detour, 0.1)
+        assertEquals(null, g.stopAhead(direct, 0.0, setOf(ahead.stop), true))
+        // Túl közel van, vagy már elhagytuk.
+        assertEquals(null, g.stopAhead(direct, 300.0, emptySet(), true))
+
+        val via = g.routeVia(100.0, 0.0, east, ahead.stop, 1000.0, 1000.0, null)!!
+        assertEquals(400.0, via.stopAt, 0.1)
+        assertEquals(direct.along.last(), via.along.last(), 0.1)
+        assertEquals(listOf(Action.REST_AREA, Action.KEEP_RIGHT, Action.ARRIVE), via.maneuvers.map { it.action })
+        assertEquals(via.size - 1, via.ferry.size)
+        assertEquals(via.vertices.size, via.vertexPoints.size)
+        via.vertices.indices.drop(1).forEach { assertTrue(via.vertexPoints[it] >= via.vertexPoints[it - 1]) }
     }
 }

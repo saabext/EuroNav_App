@@ -20,6 +20,12 @@ class Route(
     val ferry: BooleanArray,
     val length: Double,
     val maneuvers: List<Maneuver> = emptyList(),
+    /** Az érintett csúcsok és hogy hányadik pontnál vannak. */
+    val vertices: IntArray = IntArray(0),
+    val vertexPoints: IntArray = IntArray(0),
+    /** A betervezett pihenő és a távolsága az útvonal elejétől. */
+    val stop: RestStop? = null,
+    val stopAt: Double = 0.0,
 ) {
     /** Az egyes pontok távolsága az útvonal elejétől. */
     val along = DoubleArray(points.size / 2).also {
@@ -34,7 +40,17 @@ class Route(
     val usesFerry: Boolean get() = ferry.any { it }
 }
 
+/** Parkoló vagy pihenőhely; a `gates` a hozzá legközelebbi csúcsok az úthálózatban. */
+class RestStop(val kind: SignKind, val x: Double, val z: Double, val gates: IntArray)
+
+/** Pihenő az útvonal mentén, a saját oldalunkon. */
+class StopAhead(val stop: RestStop, val at: Double, val detour: Double)
+
 private const val CELL = 100.0
+private const val STOP_CELL = 1000.0
+
+/** Ennél közelebbi pihenőre már nem lehet nyugodtan lehajtani. */
+private const val STOP_MIN_AHEAD = 150.0
 private const val SNAP_NEAR = 12.0
 private const val SNAP_FAR = 120.0
 private const val SNAP_YARD = 350.0
@@ -49,7 +65,7 @@ private const val FLAG_FERRY: Byte = 1
 private const val FLAG_U_TURN: Byte = 2
 private const val EXIT_SEARCH = 40
 
-/** A `route3.bin` sávszintű, irányított úthálózat és az útvonalkeresés rajta (A*). */
+/** A `route4.bin` sávszintű, irányított úthálózat és az útvonalkeresés rajta (A*). */
 class RoadGraph private constructor(
     private val vertexX: FloatArray,
     private val vertexZ: FloatArray,
@@ -64,9 +80,14 @@ class RoadGraph private constructor(
     private val inner: FloatArray,
     approachList: List<Approach>,
     val companies: List<Company>,
+    val stops: List<RestStop>,
 ) {
     val vertexCount: Int get() = vertexX.size
     val edgeCount: Int get() = from.size
+
+    private val stopCells = stops.groupBy { detailKey(stopCell(it.x), stopCell(it.z)) }
+
+    private fun stopCell(v: Double) = floor(v / STOP_CELL).toInt()
 
     private fun isFerry(e: Int) = flags[e] == FLAG_FERRY
 
@@ -132,7 +153,9 @@ class RoadGraph private constructor(
     }
 
     /** Induló él: a kamion a `segment`. szakaszán, a (x, z) vetületi pontban áll. */
-    private class Start(val edge: Int, val segment: Int, val x: Float, val z: Float, val cost: Double)
+    private class Start(val edge: Int, val segment: Int, val x: Float, val z: Float, val cost: Double, val vertex: Int)
+
+    private fun startAt(v: Int) = Start(-1, 0, vertexX[v], vertexZ[v], 0.0, v)
 
     private fun starts(x: Double, z: Double, heading: Double, radius: Double, anyDirection: Boolean): List<Start> {
         val dirX = sin(heading)
@@ -162,7 +185,7 @@ class RoadGraph private constructor(
                         if (off > radius || (!anyDirection && along < 0.5)) continue
                         val total = after + (1 - t) * len + off * 4 + (1 - along) * 20
                         val old = best[e]
-                        if (old == null || total < old.cost) best[e] = Start(e, i, sx.toFloat(), sz.toFloat(), total)
+                        if (old == null || total < old.cost) best[e] = Start(e, i, sx.toFloat(), sz.toFloat(), total, to[e])
                     }
                 }
             }
@@ -273,7 +296,7 @@ class RoadGraph private constructor(
         val done = BooleanArray(vertexCount)
         val queue = MinQueue()
         sources.forEachIndexed { i, s ->
-            val v = to[s.edge]
+            val v = s.vertex
             if (s.cost < distance[v]) {
                 distance[v] = s.cost.toFloat()
                 previous[v] = -2 - i
@@ -320,7 +343,7 @@ class RoadGraph private constructor(
                 ferry.add(isFerry(e))
             }
         }
-        append(start.edge, start.segment + 1)
+        if (start.edge >= 0) append(start.edge, start.segment + 1)
         // Hányadik pontnál kezdődik az egyes élek szakasza; az utolsó elem az útvonal vége.
         val startsAt = IntArray(path.size + 1)
         path.forEachIndexed { i, e ->
@@ -329,7 +352,143 @@ class RoadGraph private constructor(
         }
         startsAt[path.size] = ferry.size
         val plain = Route(points.toArray(), ferry.toBooleanArray(), distance[goal].toDouble())
-        return Route(plain.points, plain.ferry, plain.length, maneuvers(path, startsAt, plain.along))
+        val vertices = IntArray(path.size + 1) { if (it == 0) start.vertex else to[path[it - 1]] }
+        return Route(
+            plain.points, plain.ferry, plain.length, maneuvers(path, startsAt, plain.along), vertices, startsAt,
+        )
+    }
+
+    /** Út hossza a cégtől a célig; null, ha nem ismert a cég kapuja vagy nincs út. */
+    fun distanceFrom(company: Company, goalX: Double, goalZ: Double, gates: IntArray?): Double? {
+        if (company.gates.isEmpty()) return null
+        return search(company.gates.map { startAt(it) }, goalX, goalZ, gates)?.along?.last()
+    }
+
+    /** Útvonal a pihenő érintésével. */
+    fun routeVia(
+        x: Double,
+        z: Double,
+        heading: Double,
+        stop: RestStop,
+        goalX: Double,
+        goalZ: Double,
+        gates: IntArray?,
+    ): Route? {
+        val first = route(x, z, heading, stop.x, stop.z, stop.gates) ?: return null
+        val second = search(listOf(startAt(first.vertices.last())), goalX, goalZ, gates) ?: return null
+        val offset = first.along.last()
+        val points = first.size - 1
+        return Route(
+            points = first.points + second.points.copyOfRange(2, second.points.size),
+            ferry = first.ferry + second.ferry,
+            length = first.length + second.length,
+            maneuvers = first.maneuvers.dropLast(1) +
+                Maneuver(if (stop.kind == SignKind.REST_AREA) Action.REST_AREA else Action.PARKING, offset) +
+                second.maneuvers.map { it.copy(at = it.at + offset, junctionAt = it.junctionAt + offset) },
+            vertices = first.vertices + second.vertices.copyOfRange(1, second.vertices.size),
+            vertexPoints = first.vertexPoints +
+                IntArray(second.vertexPoints.size - 1) { second.vertexPoints[it + 1] + points },
+            stop = stop,
+            stopAt = offset,
+        )
+    }
+
+    /**
+     * Az első pihenő az útvonal hátralévő részén, amelyhez csak kis kitérő kell. A túloldali pihenők
+     * azért esnek ki, mert azokhoz meg kellene fordulni.
+     * @param wide ha közvetlenül az út mentén nincs, keressen távolabb is
+     */
+    fun stopAhead(route: Route, from: Double, skipped: Set<RestStop>, wide: Boolean): StopAhead? {
+        firstStop(route, from, skipped, near = 250.0, maxDetour = 1200.0, limit = 1800.0)?.let { return it }
+        return if (wide) firstStop(route, from, skipped, near = 1500.0, maxDetour = 6000.0, limit = 5000.0) else null
+    }
+
+    private fun firstStop(
+        route: Route,
+        from: Double,
+        skipped: Set<RestStop>,
+        near: Double,
+        maxDetour: Double,
+        limit: Double,
+    ): StopAhead? {
+        // Pihenő -> az útvonal hozzá legközelebbi pontjának távolsága az elejétől.
+        val closest = LinkedHashMap<RestStop, DoubleArray>()
+        for (i in 0 until route.size - 1) {
+            if (route.along[i + 1] < from || route.ferry[i]) continue
+            val ax = route.x(i).toDouble()
+            val az = route.z(i).toDouble()
+            val dx = route.x(i + 1) - ax
+            val dz = route.z(i + 1) - az
+            val len = hypot(dx, dz)
+            if (len == 0.0) continue
+            for (cx in stopCell(min(ax, ax + dx) - near)..stopCell(max(ax, ax + dx) + near)) {
+                for (cz in stopCell(min(az, az + dz) - near)..stopCell(max(az, az + dz) + near)) {
+                    for (stop in stopCells[detailKey(cx, cz)] ?: continue) {
+                        if (stop in skipped) continue
+                        val t = (((stop.x - ax) * dx + (stop.z - az) * dz) / (len * len)).coerceIn(0.0, 1.0)
+                        val distance = hypot(stop.x - ax - t * dx, stop.z - az - t * dz)
+                        if (distance > near) continue
+                        val best = closest.getOrPut(stop) { doubleArrayOf(Double.MAX_VALUE, 0.0) }
+                        if (distance < best[0]) {
+                            best[0] = distance
+                            best[1] = route.along[i] + t * len
+                        }
+                    }
+                }
+            }
+        }
+        val alongOf = HashMap<Int, Double>()
+        for (i in route.vertices.indices) {
+            val along = route.along[route.vertexPoints[i]]
+            if (along >= from + STOP_MIN_AHEAD) alongOf.putIfAbsent(route.vertices[i], along)
+        }
+        for ((stop, place) in closest.entries.sortedBy { it.value[1] }) {
+            detourTo(stop, place[1], alongOf, limit)?.let { if (it.detour <= maxDetour) return it }
+        }
+        return null
+    }
+
+    /** Lehajtás az útvonalról a pihenőhöz, majd vissza rá: mennyivel hosszabb így az út? */
+    private fun detourTo(stop: RestStop, closest: Double, alongOf: Map<Int, Double>, limit: Double): StopAhead? {
+        var at = -1.0
+        var gate = -1
+        spread(alongOf.filterValues { it > closest - limit && it < closest + limit }, closest + limit) { v, distance ->
+            if (v in stop.gates) {
+                at = distance
+                gate = v
+            }
+            gate < 0
+        }
+        if (gate < 0) return null
+        var detour = Double.MAX_VALUE
+        spread(mapOf(gate to 0.0), limit) { v, distance ->
+            alongOf[v]?.let { detour = min(detour, at + distance - it) }
+            true
+        }
+        return if (detour == Double.MAX_VALUE) null else StopAhead(stop, at, max(0.0, detour))
+    }
+
+    /** Bejárás a kiinduló csúcsokból, növekvő távolság szerint, amíg a [visit] igazat ad. */
+    private inline fun spread(sources: Map<Int, Double>, limit: Double, visit: (Int, Double) -> Boolean) {
+        val reached = HashMap(sources)
+        val done = HashSet<Int>()
+        val queue = MinQueue()
+        for ((v, distance) in sources) queue.add(distance.toFloat(), v)
+        while (!queue.isEmpty) {
+            val v = queue.poll()
+            if (!done.add(v)) continue
+            val distance = reached.getValue(v)
+            if (distance > limit || !visit(v, distance)) break
+            for (n in outStart[v] until outStart[v + 1]) {
+                val e = outEdges[n]
+                if (flags[e] != 0.toByte()) continue
+                val next = distance + cost[e]
+                if (next < (reached[to[e]] ?: Double.MAX_VALUE)) {
+                    reached[to[e]] = next
+                    queue.add(next.toFloat(), to[e])
+                }
+            }
+        }
     }
 
     private fun maneuvers(path: List<Int>, startsAt: IntArray, along: DoubleArray): List<Maneuver> {
@@ -371,12 +530,12 @@ class RoadGraph private constructor(
     }
 
     companion object {
-        /** A már kitömörített `route3.bin` beolvasása. */
+        /** A már kitömörített `route4.bin` beolvasása. */
         fun read(stream: InputStream): RoadGraph {
             val input = DataInputStream(stream)
             val magic = ByteArray(4).also { input.readFully(it) }
             require(String(magic) == "ENRG") { "Nem útvonalfájl" }
-            require(input.readInt() == 3) { "Ismeretlen útvonalfájl-verzió" }
+            require(input.readInt() == 4) { "Ismeretlen útvonalfájl-verzió" }
             val vertices = input.readInt()
             val edges = input.readInt()
             val innerCount = input.readInt()
@@ -441,7 +600,13 @@ class RoadGraph private constructor(
                 val z = input.readInt() / 10.0
                 Company(id, x, z, IntArray(input.readUnsignedByte()) { input.readInt() })
             }
-            return RoadGraph(vx, vz, main, from, to, cost, flags, first, inner, approaches, companies)
+            val stops = List(input.readInt()) {
+                val kind = SignKind.entries[input.readUnsignedByte() - 1]
+                val x = input.readInt() / 10.0
+                val z = input.readInt() / 10.0
+                RestStop(kind, x, z, IntArray(input.readUnsignedByte()) { input.readInt() })
+            }
+            return RoadGraph(vx, vz, main, from, to, cost, flags, first, inner, approaches, companies, stops)
         }
     }
 }

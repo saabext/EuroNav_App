@@ -318,7 +318,7 @@ private fun DrawScope.trafficLight(center: Offset, density: Float) {
 }
 
 /** Kék P tábla; pihenőhelynél mellette benzinkút. */
-private fun DrawScope.parking(center: Offset, density: Float, fuel: Boolean) {
+fun DrawScope.parking(center: Offset, density: Float, fuel: Boolean) {
     val height = 22f * density
     val width = (if (fuel) 40f else 22f) * density
     val corner = Offset(center.x - width / 2, center.y - height / 2)

@@ -19,6 +19,8 @@ enum class Action(val text: String) {
     U_TURN("Fordulj vissza"),
     FERRY("Szállj fel a kompra"),
     ARRIVE("Megérkezés"),
+    PARKING("Pihenő: parkoló"),
+    REST_AREA("Pihenő: pihenőhely"),
 }
 
 /** A nyíl iránya fokban, jobbra pozitív. */

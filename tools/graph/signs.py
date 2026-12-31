@@ -78,7 +78,7 @@ pos=lambda t:[(o['X'],o['Y']) for o in O if o['Type']==t]
 park=[p for p in dict.fromkeys(pos('Parking')) if not any(math.dist(p,g)<70 for g in garage) and road_within(p,150)]
 fuel=pos('Fuel'); rest=0
 for p in group(park,60):
-    f=any(math.dist(p,q)<130 for q in fuel); rest+=f; out.append((4 if f else 3,p))
+    f=any(math.dist(p,q)<170 for q in fuel); rest+=f; out.append((4 if f else 3,p))
 print('parkolóhely',len(pos('Parking')),'elérhető',len(park),'pihenőhely',rest)
 c=collections.Counter(k for k,_ in out); print(dict(c))
 raw=b'ENRS'+struct.pack('>ii',1,len(out))+b''.join(struct.pack('>Bii',k,round(p[0]*10),round(p[1]*10)) for k,p in out)

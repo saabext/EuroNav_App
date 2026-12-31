@@ -74,6 +74,9 @@ fun NavigationScreen(
                         Modifier,
                     )
                     navigator.crossingDistance?.let { CrossingWarning(it) }
+                    if (navigator.restNeed != RestNeed.NONE) {
+                        RestNotice(telemetry, navigator.restNeed, navigator.route, navigator.restDistance)
+                    }
                 }
             }
 
@@ -95,7 +98,7 @@ fun NavigationScreen(
                     SpeedLimit(limit)
                     Spacer(Modifier.height(10.dp))
                 }
-                BottomBar(telemetry, connected, navigator.target, colors)
+                BottomBar(telemetry, connected, navigator.target, navigator.restDistance, colors)
             }
         }
     }
@@ -151,6 +154,39 @@ private fun TopCard(
     }
 }
 
+/** A játék kijelzőin használt (felnagyított) kilométer, hogy a hátralévő úttal összevethető legyen. */
+private fun mapKilometers(meters: Double): Int = (meters * MAP_SCALE / 1000).roundToInt()
+
+/** A vezetési idő két órán belül lejár. */
+@Composable
+private fun RestNotice(telemetry: Telemetry, need: RestNeed, route: Route?, distance: Double?) {
+    val left = telemetry.restMinutes
+    val title = if (left <= 0) "Lejárt a vezetési idő!" else "Vezetési idő: még ${formatDuration(left.roundToInt())}"
+    val detail = when {
+        need == RestNeed.WARN && route == null -> "Hamarosan pihenned kell"
+        need == RestNeed.WARN -> "A fuvar előbb kész, nem tervezek pihenőt"
+        route?.stop != null && distance != null -> {
+            val minutes = driveMinutes(distance, telemetry)
+            val late = if (minutes > left) ", de csak a lejárat után" else ""
+            "Pihenő betervezve: ${mapKilometers(distance)} km, kb. ${formatDuration(minutes.roundToInt())}$late"
+        }
+        else -> "Pihenőt keresek az útvonalon…"
+    }
+    val late = left <= 0
+    val planned = need == RestNeed.PLAN && !late
+    val shape = RoundedCornerShape(18.dp)
+    Column(
+        Modifier
+            .shadow(6.dp, shape)
+            .background(if (late) Color(0xFFB3261E) else if (planned) Color(0xFF1558C0) else Color(0xFFFFB74D), shape)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+    ) {
+        val ink = if (late || planned) Color.White else Color(0xFF14181F)
+        Text(title, color = ink, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
+        Text(detail, color = ink, fontSize = 14.sp)
+    }
+}
+
 /** Vasúti átjáró 600 méteren belül. */
 @Composable
 private fun CrossingWarning(distance: Double) {
@@ -203,7 +239,7 @@ private fun SpeedLimit(limit: Int) {
 }
 
 @Composable
-private fun BottomBar(telemetry: Telemetry, connected: Boolean, target: JobTarget?, colors: Palette) {
+private fun BottomBar(telemetry: Telemetry, connected: Boolean, target: JobTarget?, restDistance: Double?, colors: Palette) {
     val shape = RoundedCornerShape(22.dp)
     val hasRoute = connected && telemetry.routeMeters > 0
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -243,7 +279,10 @@ private fun BottomBar(telemetry: Telemetry, connected: Boolean, target: JobTarge
             }
             if (connected) {
                 Text(
-                    "Pihenőig ${formatDuration(telemetry.restMinutes.roundToInt())}",
+                    "Vezethetsz még ${formatDuration(telemetry.restMinutes.roundToInt())}" +
+                        restDistance?.let { " · P ${mapKilometers(it)} km" }.orEmpty(),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     color = colors.sub,
                     fontSize = 13.sp,
                 )

@@ -13,14 +13,21 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.coroutineContext
+import kotlin.math.hypot
 
 private const val REPLAN_MILLIS = 4000L
 private const val OFF_ROUTE_FRAMES = 30
 private const val ARRIVED_WITHIN = 60.0
 
+/** A pihenő ekkora körzetében (a parkolón belül) nem tervezünk újra. */
+private const val STOP_AREA = 150.0
+private const val STOP_RETRY_MILLIS = 60_000L
+
+private class Plan(val route: Route?, val exact: Boolean, val next: StopAhead?, val deliveryLength: Double?)
+
 /** Az úthálózat letöltése a hídról, útvonaltervezés és újratervezés a telemetria alapján. */
 class Navigator(context: Context, private val scope: CoroutineScope) {
-    private val file = BridgeFile(context, "route3.bin")
+    private val file = BridgeFile(context, "route4.bin")
 
     /** Az úthálózat; a térkép közeli nézete is ebből rajzol. */
     var graph by mutableStateOf<RoadGraph?>(null)
@@ -41,6 +48,8 @@ class Navigator(context: Context, private val scope: CoroutineScope) {
     private val jobs = JobTracker()
     private var plannedFor: JobTarget? = null
     private var company: Company? = null
+    private var delivery: JobTarget? = null
+    private var deliveryCity: City? = null
     private var plannedAt = 0L
     private var offFrames = 0
 
@@ -59,6 +68,25 @@ class Navigator(context: Context, private val scope: CoroutineScope) {
     var target by mutableStateOf<JobTarget?>(null)
         private set
 
+    private val advisor = RestAdvisor()
+
+    /** Lejár-e a vezetési idő, és kell-e miatta pihenő. */
+    var restNeed by mutableStateOf(RestNeed.NONE)
+        private set
+
+    /** Távolság (valós méter) a következő pihenőig az útvonalon; ha be van tervezve, akkor addig. */
+    var restDistance by mutableStateOf<Double?>(null)
+        private set
+
+    private var nextStop: StopAhead? = null
+    private var searchingStop: Job? = null
+    private val skippedStops = HashSet<RestStop>()
+    private var visitedStop = false
+    private var retryStopAt = 0L
+
+    /** Felvételnél: a felvétel és a lerakodás közti út hossza. */
+    private var deliveryLength: Double? = null
+
     /** Rövid tájékoztatás, ha nincs (még) útvonal. */
     var status by mutableStateOf<String?>(null)
         private set
@@ -72,7 +100,7 @@ class Navigator(context: Context, private val scope: CoroutineScope) {
         while (graph == null) {
             graph = withContext(Dispatchers.IO) { file.fetch(host) { RoadGraph.read(it) } }
             if (graph == null) {
-                status = "Nincs útvonalfájl (route3.bin a tiles mappában)"
+                status = "Nincs útvonalfájl (route4.bin a tiles mappában)"
                 delay(10_000)
             }
         }
@@ -108,6 +136,12 @@ class Navigator(context: Context, private val scope: CoroutineScope) {
         guidance = null
         plannedFor = null
         company = null
+        searchingStop?.cancel()
+        nextStop = null
+        restDistance = null
+        deliveryLength = null
+        visitedStop = false
+        retryStopAt = 0
         plannedAt = 0
         offFrames = 0
     }
@@ -125,11 +159,15 @@ class Navigator(context: Context, private val scope: CoroutineScope) {
         val city = wanted?.let { findCity(cities, it.city) }
         if (wanted == null || city == null) {
             clear()
+            // Útvonal nélkül csak figyelmeztetni tudunk.
+            restNeed = advisor.need(telemetry.restMinutes, 0.0)
             status = if (wanted == null || cities.isEmpty()) null else "Ismeretlen város: ${wanted.city}"
             return
         }
         if (wanted != plannedFor) {
             clear()
+            delivery = jobs.delivery(telemetry)
+            deliveryCity = findCity(cities, telemetry.destinationCity)
             plannedFor = wanted
             company = findCompany(network.companies, wanted, city)
         }
@@ -139,6 +177,8 @@ class Navigator(context: Context, private val scope: CoroutineScope) {
             planning?.cancel()
             route = null
             guidance = null
+            restDistance = null
+            restNeed = advisor.need(telemetry.restMinutes, if (wanted.pickup) null else 0.0)
             status = "Megérkeztél"
             return
         }
@@ -154,10 +194,54 @@ class Navigator(context: Context, private val scope: CoroutineScope) {
                 along = progress.along
                 guidance = guidance(current.maneuvers, progress.along)
             }
-            // Kompon (vonaton) ülve nem tervezünk újra.
-            if (offFrames < OFF_ROUTE_FRAMES || current.ferry[segment]) return
+            if (current.ferry[segment]) return // Kompon (vonaton) ülve nem tervezünk újra.
+            restNeed = advisor.need(telemetry.restMinutes, minutesToFinish(current, telemetry, wanted))
+            if (!restChanged(network, current, telemetry) && offFrames < OFF_ROUTE_FRAMES) return
         }
         if (System.currentTimeMillis() - plannedAt >= REPLAN_MILLIS) plan(network, telemetry, city)
+    }
+
+    /** A fuvar végéig hátralévő vezetési idő; null, ha nem tudható. */
+    private fun minutesToFinish(current: Route, telemetry: Telemetry, wanted: JobTarget): Double? {
+        val here = driveMinutes(current.along.last() - along, telemetry)
+        if (wanted.pickup) return deliveryLength?.let { here + driveMinutes(it, telemetry) }
+        return if (telemetry.routeSeconds > 60) telemetry.routeSeconds / 60 else here
+    }
+
+    /** Frissíti a pihenő állapotát; igaz, ha emiatt új útvonal kell. */
+    private fun restChanged(network: RoadGraph, current: Route, telemetry: Telemetry): Boolean {
+        if (restNeed == RestNeed.NONE) skippedStops.clear()
+        val stop = current.stop
+        if (stop != null) {
+            restDistance = (current.stopAt - along).coerceAtLeast(0.0)
+            if (restNeed != RestNeed.PLAN) return true // Kipihente magát, vagy már nem kell megállni.
+            if (hypot(stop.x - telemetry.x, stop.z - telemetry.z) < STOP_AREA) {
+                visitedStop = true
+                offFrames = 0
+                return false
+            }
+            val missed = visitedStop || along > current.stopAt + STOP_AREA ||
+                (offFrames >= OFF_ROUTE_FRAMES && current.stopAt - along < 800)
+            if (missed) {
+                // Elmentünk mellette: jöhet a következő.
+                skippedStops.add(stop)
+                visitedStop = false
+                return true
+            }
+            return false
+        }
+        if (restNeed == RestNeed.PLAN && System.currentTimeMillis() >= retryStopAt) return true
+        val next = nextStop
+        restDistance = next?.let { it.at - along }?.takeIf { it >= 0 }
+        if (next != null && next.at < along && searchingStop?.isActive != true) {
+            // Az előző pihenőt elhagytuk: megkeressük az utána következőt.
+            nextStop = null
+            val from = along
+            searchingStop = scope.launch {
+                nextStop = withContext(Dispatchers.Default) { network.stopAhead(current, from, emptySet(), false) }
+            }
+        }
+        return false
     }
 
     private fun plan(network: RoadGraph, telemetry: Telemetry, city: City) {
@@ -166,21 +250,47 @@ class Navigator(context: Context, private val scope: CoroutineScope) {
         if (route == null) status = "Útvonal tervezése…"
         planning = scope.launch {
             val site = company
-            val (result, exact) = withContext(Dispatchers.Default) {
+            val withRest = restNeed == RestNeed.PLAN
+            val skipped = skippedStops.toSet()
+            val last = delivery
+            val lastCity = deliveryCity
+            val needLength = plannedFor?.pickup == true && deliveryLength == null
+            val plan = withContext(Dispatchers.Default) {
                 val t = telemetry
                 val gate = site?.let { network.route(t.x, t.z, t.heading, it) }
-                val found = gate ?: network.route(t.x, t.z, t.heading, city.x, city.z)
+                val direct = gate ?: network.route(t.x, t.z, t.heading, city.x, city.z)
+                val stop = direct?.let { network.stopAhead(it, 0.0, skipped, wide = withRest) }
+                val goals = if (gate != null) site.gates else null
+                val goalX = if (gate != null) site.x else city.x
+                val goalZ = if (gate != null) site.z else city.z
+                val via = if (withRest && stop != null) {
+                    network.routeVia(t.x, t.z, t.heading, stop.stop, goalX, goalZ, goals)
+                } else {
+                    null
+                }
+                val length = if (needLength && site != null && last != null && lastCity != null) {
+                    val end = findCompany(network.companies, last, lastCity)?.takeIf { it.gates.isNotEmpty() }
+                    network.distanceFrom(site, end?.x ?: lastCity.x, end?.z ?: lastCity.z, end?.gates)
+                } else {
+                    null
+                }
                 coroutineContext.ensureActive()
-                found to (gate != null)
+                Plan(via ?: direct, gate != null, stop, length)
             }
+            val result = plan.route
             plannedAt = System.currentTimeMillis()
             offFrames = 0
+            if (plan.deliveryLength != null) deliveryLength = plan.deliveryLength
             if (result != null) {
                 route = result
                 segment = 0
                 along = 0.0
+                visitedStop = false
+                nextStop = plan.next
+                restDistance = if (result.stop != null) result.stopAt else plan.next?.at
+                if (withRest && result.stop == null) retryStopAt = plannedAt + STOP_RETRY_MILLIS
                 guidance = guidance(result.maneuvers, 0.0)
-                status = if (exact) null else "A cég pontos helye nem ismert, a városig vezetlek"
+                status = if (plan.exact) null else "A cég pontos helye nem ismert, a városig vezetlek"
             } else if (route == null) {
                 status = "Innen nem találok útvonalat"
             }

@@ -1,10 +1,10 @@
-"""A graph.pkl-ből tömör route3.bin készül az alkalmazásnak (gzip, big-endian).
+"""A graph.pkl-ből tömör route4.bin készül az alkalmazásnak (gzip, big-endian).
 Fejléc: 'ENRG', verzió, csúcsszám, élszám, belső pontok száma.
 Csúcs x,z (int32, 0,1 egység), csúcsjelző (1 = fő hálózat), élek: honnan, hova (int32), költség (float32),
 jelző (1 = komp, 2 = megfordulás), belső pontok száma (uint16); a belső pontok (int32 párok);
 végül a kereszteződés-megközelítések: sávok (csúcs, elérhető kijáratok bitjei) és kijáratok (turns.py szerinti utasítás,
 körforgalmi kijáratszám, szög, elágazás távolsága, csúcsok);
-cégtelephelyek: azonosító, hely, a kapu csúcsai."""
+cégtelephelyek: azonosító, hely, a kapu csúcsai; pihenők: fajta (3 parkoló, 4 pihenőhely), hely, csúcsok."""
 import pickle,math,collections,json,gzip,struct,sys
 from array import array
 V,E=pickle.load(open('graph.pkl','rb')); APP=pickle.load(open('app.pkl','rb'))
@@ -107,6 +107,20 @@ for c in json.load(open('Overlays.json',encoding='utf-8-sig')):
     COMP.append((c['Name'],p,goal[:255]))
 gap.sort(); print('telephelyek',dict(how),'távolság medián',round(gap[len(gap)//2]),'p95',round(gap[int(len(gap)*.95)]),'max',round(gap[-1]))
 keep_v|={v for _,_,g in COMP for v in g}
+# pihenők (signs2.bin): a parkolóhoz legközelebbi, a fő hálózatban lévő csúcsok; innen tovább is lehet menni
+hasout={e[0] for e in E}; mgrid=collections.defaultdict(list)
+for v in hasin&hasout:
+    if comp[v]==main: mgrid[(int(V[v][0]//100),int(V[v][1]//100))].append(v)
+_b=gzip.open('signs2.bin').read(); STOPS=[]; far=[]
+for i in range(struct.unpack('>i',_b[8:12])[0]):
+    k,sx,sz=struct.unpack_from('>Bii',_b,12+9*i)
+    if k not in (3,4): continue
+    p=(sx/10,sz/10); gx,gz=int(p[0]//100),int(p[1]//100)
+    c=sorted((math.dist(V[v],p),v) for a in (-2,-1,0,1,2) for b in (-2,-1,0,1,2) for v in mgrid.get((gx+a,gz+b),()))
+    g=[v for q,v in c if q<=150 and q<c[0][0]+6][:20]
+    if g: STOPS.append((k,p,g)); far.append(c[0][0])
+far.sort(); print('pihenők',len(STOPS),'kapu távolság medián',round(far[len(far)//2]),'p90',round(far[int(len(far)*.9)]))
+keep_v|={v for _,_,g in STOPS for v in g}
 # láncok összevonása (egy be, egy ki)
 ine=collections.defaultdict(set); oute=collections.defaultdict(set)
 for i,e in enumerate(E): oute[e[0]].add(i); ine[e[1]].add(i)
@@ -167,10 +181,16 @@ def company_bytes():
         b=name.encode(); g=[used[v] for v in goal if v in used]
         out+=struct.pack('>H',len(b))+b+struct.pack('>iiB',round(p[0]*10),round(p[1]*10),len(g))+b''.join(struct.pack('>i',v) for v in g)
     return bytes(out)
-raw=b'ENRG'+struct.pack('>iiii',3,len(order),len(rows),npts)+be(vx)+flags+bytes(edges)+be(inner)+app_bytes()+company_bytes()
-with gzip.open('route3.bin','wb',6) as f: f.write(raw)
+def stop_bytes():
+    out=bytearray(struct.pack('>i',len(STOPS)))
+    for k,p,goal in STOPS:
+        g=[used[v] for v in goal if v in used]
+        out+=struct.pack('>BiiB',k,round(p[0]*10),round(p[1]*10),len(g))+b''.join(struct.pack('>i',v) for v in g)
+    return bytes(out)
+raw=b'ENRG'+struct.pack('>iiii',4,len(order),len(rows),npts)+be(vx)+flags+bytes(edges)+be(inner)+app_bytes()+company_bytes()+stop_bytes()
+with gzip.open('route4.bin','wb',6) as f: f.write(raw)
 import os
-print('csúcs',len(order),'él',len(rows),'pont',npts,'nyers MB',len(raw)/1e6,'tömörítve MB',os.path.getsize('route3.bin')/1e6,'fő hálózat',sum(flags)/len(flags))
+print('csúcs',len(order),'él',len(rows),'pont',npts,'nyers MB',len(raw)/1e6,'tömörítve MB',os.path.getsize('route4.bin')/1e6,'fő hálózat',sum(flags)/len(flags))
 if '-v' in sys.argv:
     C=json.load(open('Cities.json'))
     allp=[(it,[N[u][:2] for u in it['n']]) for it in d['prefabs']]
