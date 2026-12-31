@@ -213,12 +213,14 @@ private fun SettingsDialog(
     onDismiss: () -> Unit,
     onSave: (String, ThemeMode, Boolean) -> Unit,
 ) {
+    val context = LocalContext.current
+    val version = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty() }
     var draftHost by remember { mutableStateOf(host) }
     var draftMode by remember { mutableStateOf(mode) }
     var draftZoom by remember { mutableStateOf(speedZoom) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Beállítások") },
+        title = { Text("Beállítások · v$version") },
         text = {
             Column {
                 OutlinedTextField(
