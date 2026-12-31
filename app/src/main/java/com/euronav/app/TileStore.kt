@@ -18,6 +18,7 @@ import okhttp3.Cache
 import okhttp3.CacheControl
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.TimeUnit
@@ -42,6 +43,9 @@ class TileStore(context: Context, private val scope: CoroutineScope) {
     var info by mutableStateOf<MapInfo?>(null)
         private set
 
+    var cities by mutableStateOf<List<City>>(emptyList())
+        private set
+
     /** Minden új csempénél nő, hogy a térkép újrarajzolódjon. */
     var version by mutableIntStateOf(0)
         private set
@@ -49,6 +53,7 @@ class TileStore(context: Context, private val scope: CoroutineScope) {
     suspend fun load(newHost: String) {
         host = newHost
         info = null
+        cities = emptyList()
         memory.evictAll()
         failedAt.clear()
         error = null
@@ -57,6 +62,7 @@ class TileStore(context: Context, private val scope: CoroutineScope) {
             info = withContext(Dispatchers.IO) { fetchInfo(newHost) }
             if (info == null) delay(3000)
         }
+        cities = withContext(Dispatchers.IO) { fetchCities(newHost) }
     }
 
     /** Hibaüzenet a legutóbbi sikertelen letöltésről; siker esetén törlődik. */
@@ -104,6 +110,18 @@ class TileStore(context: Context, private val scope: CoroutineScope) {
             null
         }
         return request(false) ?: request(true)
+    }
+
+    private fun fetchCities(target: String): List<City> = try {
+        val bytes = fetch("http://$target:25555/tiles/Cities.json")
+        val array = JSONArray(String(bytes!!, Charsets.UTF_8).removePrefix("\uFEFF"))
+        (0 until array.length()).map { index ->
+            val item = array.getJSONObject(index)
+            val hungarian = item.optJSONObject("LocalizedNames")?.optString("hu_hu").orEmpty()
+            City(hungarian.ifBlank { item.getString("Name") }, item.getDouble("X"), item.getDouble("Y"))
+        }
+    } catch (e: Exception) {
+        emptyList()
     }
 
     private fun fetchInfo(target: String): MapInfo? = try {

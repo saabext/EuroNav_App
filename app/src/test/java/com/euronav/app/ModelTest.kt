@@ -44,4 +44,12 @@ class ModelTest {
         assertEquals(8, info.zoomForView(1.0, 1000.0, 100))
         assertEquals(6, info.zoomForView(1.0, 4000.0, 100))
     }
+
+    @Test
+    fun placeUsesNearestCity() {
+        val cities = listOf(City("A", 0.0, 0.0), City("B", 10000.0, 0.0))
+        assertEquals("A", placeName(cities, 100.0, 0.0))
+        assertEquals("B közelében", placeName(cities, 8000.0, 0.0))
+        assertEquals(null, placeName(cities, 5000.0, 9000.0))
+    }
 }

@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -50,7 +51,10 @@ fun NavigationScreen(
         MapView(telemetry, tiles, night, unitsPerDp, freeView, onFreeView, onZoomBy)
 
         Box(Modifier.fillMaxSize().safeDrawingPadding().padding(12.dp)) {
-            TopCard(telemetry, connected, tiles.info != null, tiles.error, colors, Modifier.align(Alignment.TopCenter))
+            val place = remember(tiles.cities, telemetry.x, telemetry.z) {
+                placeName(tiles.cities, telemetry.x, telemetry.z)
+            }
+            TopCard(telemetry, connected, tiles.info != null, tiles.error, place, colors, Modifier.align(Alignment.TopCenter))
 
             Column(
                 modifier = Modifier.align(Alignment.CenterEnd),
@@ -82,6 +86,7 @@ private fun TopCard(
     connected: Boolean,
     hasMap: Boolean,
     mapError: String?,
+    place: String?,
     colors: Palette,
     modifier: Modifier,
 ) {
@@ -96,13 +101,16 @@ private fun TopCard(
             title = "Térkép betöltése"
             detail = "A híd mellett kell lennie a tiles mappának."
         }
-        telemetry.destinationCity.isNotBlank() -> {
-            title = telemetry.destinationCity
-            detail = telemetry.destinationCompany.ifBlank { "Úti cél" }
-        }
         else -> {
-            title = "Szabad vezetés"
-            detail = if (telemetry.paused) "A játék szünetel" else "Nincs aktív fuvar"
+            title = place ?: "Országúton"
+            detail = when {
+                telemetry.paused -> "A játék szünetel"
+                telemetry.destinationCity.isNotBlank() ->
+                    listOf("Cél: ${telemetry.destinationCity}", telemetry.destinationCompany)
+                        .filter { it.isNotBlank() }
+                        .joinToString(" · ")
+                else -> "Nincs aktív fuvar"
+            }
         }
     }
     Column(
