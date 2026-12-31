@@ -16,27 +16,46 @@ def middle(it):
     df,pt,_=prefab_xf(it); s=[x['pos'] for x in df['semaphores']] or [x['pos'] for x in df['nodes']]
     xs=[p[0] for p in s]; zs=[p[2] for p in s]
     return pt((min(xs)+max(xs))/2,(min(zs)+max(zs))/2)
-out=[]
+# a kereszteződések jelzői: a 19. bit szerint látszanak-e, és melyik lámpakészlettel
+S=json.load(gzip.open('Signals.json.gz','rt'))
+CH='\x000123456789abcdefghijklmnopqrstuvwxyz_'
+def name(h):
+    v=int(h,16)&(2**63-1); t=''
+    while v: t+=CH[v%38]; v//=38
+    return t
+kinds=collections.defaultdict(set)
+for text in S['definitions'].values():
+    for m in re.finditer(r'tr_sem_prof\.(\w+)[\w.]*\s*\{(.*?)\n\}',text,re.S): kinds[m[1]]|=set(re.findall(r'type\[\d*\]:\s*(\w+)',m[2]))
+def profiles(it):
+    """A ténylegesen megjelenő jelzőkészletek; üres, ha a jelzők ki vannak kapcsolva."""
+    j=S['junctions'].get(it['n'][0])
+    if not j or not int(j[2],16)>>19&1 or not DEFS[it['p']]['semaphores']: return set()
+    if int(j[3],16): return {name(j[3])}
+    return {name(q['profile']) for q in S['lamps'].get(it['p'],{}).get('semaphores',[])}
+def is_light(it,prof):
+    if any('traffic_light' in t for p in prof for t in kinds[p]): return True
+    # a cr_ és cross_tram készletek kereszteződések lámpái akkor is, ha a fajtát nem írják ki
+    if any(re.match(r'cr_|cross_tram',p) for p in prof): return True
+    # a készlet csak az ütemezést adja, a lámpafajtát a kereszteződés mintája
+    return bool(prof) and any(q['type'] in (2,3,4,7) for q in DEFS[it['p']]['semaphores'])
+out=[]; lit=[]
 def add(kind,p,gap):
     if not any(k==kind and math.dist(p,q)<gap for k,q in out): out.append((kind,p))
-names=collections.Counter(); off=0
+names=collections.Counter(); used=collections.Counter(); other=collections.Counter(); off=collections.Counter()
 for it in d['prefabs']:
-    f=DEFS[it['p']]['file']
-    if it.get('hidden') or not is_crossing(f): continue
+    if it.get('hidden'): continue
+    f=DEFS[it['p']]['file']; prof=profiles(it)
+    crossing=is_crossing(f) or any(p.startswith('crossing') for p in prof)
+    light=not crossing and is_light(it,prof)
+    if not crossing and not light:
+        if prof: other.update((p,f.split('/')[1]) for p in prof)
+        continue
     p=middle(it)
-    if not on_road(p,16): off+=1; continue
-    names[f.split('/')[-1]]+=1; add(2,p,25)
-print('átjáró',len(out),'út nélkül',off,'mintafajta',len(names))
-if '-v' in sys.argv: print(names)
-if os.path.exists('Signals.json.gz'):
-    S=json.load(gzip.open('Signals.json.gz','rt'))
-    LAMP=re.compile(os.environ.get('LAMP','.'))
-    for it in d['prefabs']:
-        x=DEFS[it['p']]; prof=S['signals'].get(it['n'][0])
-        if it.get('hidden') or not prof or not x['semaphores'] or is_crossing(x['file']): continue
-        if re.search(r'tollgate|border_crossing|gas_|/gate/|service|depot|port',x['file']) or not LAMP.search(prof): continue
-        p=middle(it)
-        if on_road(p,40): add(1,p,30)
+    if not on_road(p,16 if crossing else 40): off[crossing]+=1; continue
+    if crossing: names[f.split('/')[-1]]+=1; add(2,p,25)
+    else: used.update(prof); lit.append(p); add(1,p,40)
+print('átjáró/lámpa út nélkül',dict(off))
+if '-v' in sys.argv: print(names); print('lámpakészletek',used.most_common(80)); print('nem lámpa',other.most_common(60))
 c=collections.Counter(k for k,_ in out); print(dict(c))
 raw=b'ENRS'+struct.pack('>ii',1,len(out))+b''.join(struct.pack('>Bii',k,round(p[0]*10),round(p[1]*10)) for k,p in out)
 with gzip.open('signs.bin','wb') as f: f.write(raw)
