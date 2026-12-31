@@ -168,4 +168,13 @@ class RouteTest {
         assertEquals(null, g.nextSign(camera(-east), kind, 100.0, 0.0, east))
         assertEquals(null, route.nextSign(camera(east), SignKind.LEVEL_CROSSING, 0, 0.0))
     }
+
+    @Test
+    fun followingCameraCountsAsAnother() {
+        assertEquals(true, isAnotherSign(null, 600.0))
+        assertEquals(true, isAnotherSign(8.0, 350.0))
+        assertEquals(false, isAnotherSign(350.0, 340.0))
+        assertEquals(false, isAnotherSign(340.0, 345.0))
+        assertEquals(false, isAnotherSign(8.0, null))
+    }
 }

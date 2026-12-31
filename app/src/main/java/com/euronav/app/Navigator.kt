@@ -45,6 +45,10 @@ class Navigator(context: Context, private val scope: CoroutineScope) {
     /** Távolság a következő, a mi irányunkat figyelő sebességmérő kameráig. */
     var cameraDistance by mutableStateOf<Double?>(null)
         private set
+
+    /** Hányadik kamera van előttünk az indulás óta; minden újnál nő. */
+    var cameraNumber by mutableStateOf(0)
+        private set
     private var along = 0.0
     private var frame = 0
 
@@ -132,7 +136,9 @@ class Navigator(context: Context, private val scope: CoroutineScope) {
                 current.nextSign(known, kind, segment, along)
             }
         crossingDistance = next(SignKind.LEVEL_CROSSING)
-        cameraDistance = next(SignKind.SPEED_CAMERA)
+        val camera = next(SignKind.SPEED_CAMERA)
+        if (isAnotherSign(cameraDistance, camera)) cameraNumber++
+        cameraDistance = camera
     }
 
     private fun clear() {

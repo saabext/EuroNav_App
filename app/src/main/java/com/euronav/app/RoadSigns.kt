@@ -99,3 +99,6 @@ fun positionOnSegment(ax: Float, az: Float, bx: Float, bz: Float, sign: RoadSign
     val t = (((x - ax) * dx + (z - az) * dz) / (length * length)).coerceIn(0.0, 1.0)
     return if (hypot(x - ax - t * dx, z - az - t * dz) <= ON_ROAD) t * length else null
 }
+
+/** Új jelzés került-e elénk: most bukkant fel, vagy az előzőt elhagyva a távolság visszaugrott. */
+fun isAnotherSign(before: Double?, now: Double?): Boolean = now != null && (before == null || now > before + 60)

@@ -81,6 +81,45 @@ for p in group(park,60):
     f=any(math.dist(p,q)<170 for q in fuel); rest+=f; out.append((4 if f else 3,p))
 print('parkolóhely',len(pos('Parking')),'elérhető',len(park),'pihenőhely',rest)
 c=collections.Counter(k for k,_ in out); print(dict(c))
-CAM=[]
+# sebességmérő kamerák: a játék táblaként helyezi le őket; a figyelmeztető táblák és a díszkamerák kimaradnak
+CS=json.load(gzip.open('Cameras.json.gz','rt')); models={}
+for f,v in CS['definitions'].items():
+    if not f.startswith('sign.'): continue
+    for m in re.finditer(r'sign_model\s*:\s*([\w.]+)\s*\{(.*?)\n\}',v,re.S):
+        x=re.search(r'model_desc:\s*"([^"]+)"',m[2]); models[m[1].split('.')[-1]]=(x[1] if x else '','dynamic: true' in m[2])
+def device(k):
+    path,moving=models.get(k,('',True)); n=path.rpartition('/')[2]
+    if not re.search(r'speed_?(and_traffic_)?camera',n) or 'sign' in n: return False
+    if '/speedcamera/' in path: return '/sign/' not in path
+    return not moving and re.search(r'/sign/traffic/(ch|gr|blkw)/',path) is not None
+lanes=collections.defaultdict(list)
+for a,b,p,k in E:
+    if k in (3,4): continue
+    for u,v in zip(p,p[1:]):
+        L=math.dist(u,v)
+        if L<.05: continue
+        n=max(1,int(L/3))
+        for i in range(n):
+            q=(u[0]+(v[0]-u[0])*(i+.5)/n,u[1]+(v[1]-u[1])*(i+.5)/n); lanes[(int(q[0]//30),int(q[1]//30))].append((q,(v[0]-u[0])/L,(v[1]-u[1])/L))
+found=[]; lost=0
+for t in CS['things']:
+    if t[0]!='sign' or not t[4] or not device(t[1][0]): continue
+    q=t[4][0]; p=(q[0],q[2]); c=(int(p[0]//30),int(p[1]//30))
+    near_=min(((math.dist(p,l[0]),l) for a in(-1,0,1) for b in(-1,0,1) for l in lanes.get((c[0]+a,c[1]+b),())),key=lambda x:x[0],default=(99,None))
+    if near_[0]>30: lost+=1; continue
+    _,(at,dx,dz)=near_; fx,fz=fwd(q[3:7])
+    found.append((t[1][0],p,near_[0],at,dx,dz,math.atan2(fx*dz-fz*dx,fx*dx+fz*dz)))
+# a típus szokásos elfordulása a sávhoz képest; aki ettől eltér, annál nem tudjuk biztosan az irányt
+usual={}
+for k in {c[0] for c in found}:
+    r=[c[6] for c in found if c[0]==k]
+    usual[k]=max(r,key=lambda a:sum(math.cos(a-b)>.5 for b in r))
+CAM=[]; both=0
+for k,p,far,at,dx,dz,rel in sorted(found):
+    h=round(math.degrees(math.atan2(dx,-dz)))%360 if math.cos(rel-usual[k])>.5 else -1
+    if far>9: p=at          # az alkalmazás 14 m-en belül keresi az utat
+    if any(math.dist(p,o)<40 and (h==g or -1 not in (h,g) and math.cos(math.radians(h-g))>.7) for _,o,g in CAM): continue
+    both+=h<0; CAM.append((5,p,h))
+print('kamera',len(found),'jelölés',len(CAM),'bizonytalan irány',both,'út nélkül',lost)
 raw=b'ENRS'+struct.pack('>ii',2,len(out)+len(CAM))+b''.join(struct.pack('>Biih',k,round(p[0]*10),round(p[1]*10),h) for k,p,h in [(k,p,-1) for k,p in out]+CAM)
 with gzip.open('signs3.bin','wb') as f: f.write(raw)

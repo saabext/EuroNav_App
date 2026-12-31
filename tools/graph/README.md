@@ -5,3 +5,5 @@
 3. A `route4.bin` a híd melletti `tiles` mappába kerül; a telefon onnan tölti le.
 4. Épületek: a `tools/exporter` `--epuletek` kapcsolóval `Buildings.json.gz`-t ír, ebből `python3 buildings.py` → `buildings.bin`.
 5. Jelzések: a `tools/exporter` `--lampak` kapcsolóval `Signals.json.gz`-t ír, ebből (a `Cities.json` és `graph.pkl` mellett) `python3 signs.py` → `signs3.bin`.
+
+A `signs.py` a sebességmérő kamerákhoz a kapcsoló nélküli futás `Cameras.json.gz` fájlját is olvassa.

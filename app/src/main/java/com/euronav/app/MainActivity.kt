@@ -124,7 +124,7 @@ private fun App() {
 
     // Kameránként egyszer szól; ha a közelében is gyorsan hajtunk, még egyszer.
     val camera = navigator.cameraDistance.takeIf { link == Link.LIVE }
-    LaunchedEffect(camera != null) {
+    LaunchedEffect(camera != null, navigator.cameraNumber) {
         if (camera != null && telemetry.speedKmh > 5) cameraAlarm()
     }
     val cameraDanger = camera != null && camera < 250 && isSpeeding(telemetry)
