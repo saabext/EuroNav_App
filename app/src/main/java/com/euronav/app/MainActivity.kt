@@ -5,6 +5,7 @@ import android.media.AudioManager
 import android.media.ToneGenerator
 import android.os.Bundle
 import android.os.SystemClock
+import android.widget.Toast
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -38,6 +39,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // A hangerőgombok akkor is a navigáció hangját állítsák, amikor épp nem beszél.
+        volumeControlStream = AudioManager.STREAM_MUSIC
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContent { App() }
     }
@@ -68,6 +71,24 @@ private fun App() {
     val tiles = remember { TileStore(context.applicationContext, scope) }
     val navigator = remember { Navigator(context.applicationContext, scope) }
     val details = remember { MapDetails(context.applicationContext) }
+    var voice by remember {
+        mutableStateOf(VoiceMode.entries.firstOrNull { it.name == prefs.getString("voice", null) } ?: VoiceMode.ALL)
+    }
+    val speaker = remember { Speaker(context.applicationContext) }
+    val voiceGuide = remember { VoiceGuide() }
+    DisposableEffect(Unit) {
+        speaker.start()
+        onDispose { speaker.stop() }
+    }
+    LaunchedEffect(speaker.state) {
+        if (speaker.state == SpeechState.NO_ENGINE || speaker.state == SpeechState.NO_HUNGARIAN) {
+            Toast.makeText(context, "Nincs magyar hang a felolvasóhoz: ⚙ → Hang beállítása", Toast.LENGTH_LONG).show()
+        }
+    }
+    // Figyelmeztetés: ha a telefon nem tud magyarul beszélni, csippanás marad helyette.
+    suspend fun warn(text: String, urgent: Boolean = false) {
+        if (voice != VoiceMode.MUTE && !speaker.say(Phrase(text, urgent))) beep()
+    }
     val client = remember {
         BridgeClient(
             onFrame = {
@@ -79,6 +100,12 @@ private fun App() {
                     unitsPerDp = approachZoom(unitsPerDp, zoomForSpeed(it.speedKmh), seconds)
                 }
                 navigator.update(it, tiles.cities)
+                if (!it.paused) {
+                    val phrase = voiceGuide.update(
+                        navigator.route, navigator.guidance, it.speedKmh, navigator.target?.pickup == true,
+                    )
+                    if (phrase != null && voice == VoiceMode.ALL) speaker.say(phrase)
+                }
             },
             onLink = { link = it },
         )
@@ -113,7 +140,7 @@ private fun App() {
         if (wrongNetwork) {
             // Rövid váltásnál ne szóljon feleslegesen.
             delay(3000)
-            beep()
+            warn("Nincs kapcsolat a számítógéppel. Rossz hálózaton van a telefon.")
         }
     }
 
@@ -125,21 +152,39 @@ private fun App() {
     // Kameránként egyszer szól; ha a közelében is gyorsan hajtunk, még egyszer.
     val camera = navigator.cameraDistance.takeIf { link == Link.LIVE }
     LaunchedEffect(camera != null, navigator.cameraNumber) {
-        if (camera != null && telemetry.speedKmh > 5) cameraAlarm()
+        if (camera != null && telemetry.speedKmh > 5 && voice != VoiceMode.MUTE) {
+            cameraAlarm()
+            speaker.say(Phrase(cameraText(telemetry)))
+        }
     }
     val cameraDanger = camera != null && camera < 250 && isSpeeding(telemetry)
     LaunchedEffect(cameraDanger) {
-        if (cameraDanger) cameraAlarm()
+        if (cameraDanger && voice != VoiceMode.MUTE) {
+            cameraAlarm()
+            speaker.say(Phrase("Lassíts!", urgent = true))
+        }
     }
 
-    LaunchedEffect(navigator.restNeed) {
-        if (navigator.restNeed != RestNeed.NONE) beep()
+    val restOver = telemetry.restMinutes <= 0
+    LaunchedEffect(navigator.restNeed, restOver) {
+        restText(navigator.restNeed, telemetry.restMinutes)?.let { warn(it) }
+    }
+    LaunchedEffect(navigator.arrived) {
+        if (navigator.arrived && voice == VoiceMode.ALL) speaker.say(Phrase("Megérkeztél."))
+    }
+    val detourSaidAt = remember { longArrayOf(-60_000L) }
+    LaunchedEffect(navigator.detours) {
+        val now = SystemClock.elapsedRealtime()
+        if (navigator.detours > 0 && voice == VoiceMode.ALL && now - detourSaidAt[0] > 20_000) {
+            detourSaidAt[0] = now
+            speaker.say(Phrase("Újratervezés.", urgent = true))
+        }
     }
 
     // Átjárónként egyszer szól, amikor 600 méteren belülre érünk; álló kamionnál nem.
     val crossingAhead = link == Link.LIVE && navigator.crossingDistance != null
     LaunchedEffect(crossingAhead) {
-        if (crossingAhead && telemetry.speedKmh > 5) beep()
+        if (crossingAhead && telemetry.speedKmh > 5) warn("Figyelem, vasúti átjáró következik.")
     }
 
     val night = isNight(mode, telemetry.gameTime)
@@ -164,6 +209,13 @@ private fun App() {
                 unitsPerDp = (unitsPerDp * 1.4).coerceAtMost(WIDEST_ZOOM)
             },
             onSettings = { showSettings = true },
+            voice = voice,
+            onVoice = {
+                voice = VoiceMode.entries[(voice.ordinal + 1) % VoiceMode.entries.size]
+                prefs.edit().putString("voice", voice.name).apply()
+                speaker.silence()
+                Toast.makeText(context, voice.label, Toast.LENGTH_SHORT).show()
+            },
             freeView = freeView,
             onFreeView = { freeView = it },
             onZoomBy = { factor ->
@@ -181,6 +233,7 @@ private fun App() {
                 host = host,
                 mode = mode,
                 speedZoom = speedZoom,
+                speaker = speaker,
                 onDismiss = { showSettings = false },
                 onSave = { newHost, newMode, newSpeedZoom ->
                     speedZoom = newSpeedZoom
@@ -239,6 +292,7 @@ private fun SettingsDialog(
     host: String,
     mode: ThemeMode,
     speedZoom: Boolean,
+    speaker: Speaker,
     onDismiss: () -> Unit,
     onSave: (String, ThemeMode, Boolean) -> Unit,
 ) {
@@ -273,6 +327,18 @@ private fun SettingsDialog(
                 ) {
                     Checkbox(checked = draftZoom, onCheckedChange = { draftZoom = it })
                     Text("Sebességfüggő nagyítás")
+                }
+                when (speaker.state) {
+                    SpeechState.STARTING, SpeechState.READY -> Unit
+                    SpeechState.NO_ENGINE -> Text("Ezen a telefonon nincs beszédfelolvasó.")
+                    SpeechState.NO_HUNGARIAN -> Text("Nincs letöltve magyar hang a felolvasóhoz.")
+                }
+                Row {
+                    TextButton(onClick = {
+                        // Újraindítva a közben letöltött hangot is észreveszi.
+                        speaker.start { speaker.say(Phrase("300 méter múlva fordulj jobbra.")) }
+                    }) { Text("Hang kipróbálása") }
+                    TextButton(onClick = { speaker.openSettings() }) { Text("Hang beállítása") }
                 }
             }
         },

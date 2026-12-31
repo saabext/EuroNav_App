@@ -49,6 +49,14 @@ class Navigator(context: Context, private val scope: CoroutineScope) {
     /** Hányadik kamera van előttünk az indulás óta; minden újnál nő. */
     var cameraNumber by mutableStateOf(0)
         private set
+
+    /** A felvétel vagy a lerakodás telephelyén vagyunk. */
+    var arrived by mutableStateOf(false)
+        private set
+
+    /** Hányszor kellett letérés miatt újratervezni. */
+    var detours by mutableIntStateOf(0)
+        private set
     private var along = 0.0
     private var frame = 0
 
@@ -172,6 +180,7 @@ class Navigator(context: Context, private val scope: CoroutineScope) {
         val city = wanted?.let { findCity(cities, it.city) }
         if (wanted == null || city == null) {
             clear()
+            arrived = false
             // Útvonal nélkül csak figyelmeztetni tudunk.
             restNeed = advisor.need(telemetry.restMinutes, 0.0)
             status = if (wanted == null || cities.isEmpty()) null else "Ismeretlen város: ${wanted.city}"
@@ -193,8 +202,10 @@ class Navigator(context: Context, private val scope: CoroutineScope) {
             restDistance = null
             restNeed = advisor.need(telemetry.restMinutes, if (wanted.pickup) null else 0.0)
             status = "Megérkeztél"
+            arrived = true
             return
         }
+        arrived = false
         val current = route
         if (current != null && current.size > 1) {
             val progress = current.progress(segment, telemetry.x, telemetry.z, telemetry.heading)
@@ -260,6 +271,7 @@ class Navigator(context: Context, private val scope: CoroutineScope) {
     private fun plan(network: RoadGraph, telemetry: Telemetry, city: City) {
         if (planning?.isActive == true) return
         plannedAt = System.currentTimeMillis()
+        if (route != null && offFrames >= OFF_ROUTE_FRAMES) detours++
         if (route == null) status = "Útvonal tervezése…"
         planning = scope.launch {
             val site = company

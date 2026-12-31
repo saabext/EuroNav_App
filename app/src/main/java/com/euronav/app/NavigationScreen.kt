@@ -53,6 +53,8 @@ fun NavigationScreen(
     onZoomIn: () -> Unit,
     onZoomOut: () -> Unit,
     onSettings: () -> Unit,
+    voice: VoiceMode,
+    onVoice: () -> Unit,
     freeView: FreeView?,
     onFreeView: (FreeView?) -> Unit,
     onZoomBy: (Float) -> Unit,
@@ -93,6 +95,7 @@ fun NavigationScreen(
                 RoundButton("+", "Nagyítás", colors, onZoomIn)
                 RoundButton("−", "Kicsinyítés", colors, onZoomOut)
                 RoundButton("📦", "Fuvar adatai", colors) { showJob = !showJob }
+                RoundButton(voice.symbol, "Hang: ${voice.label}", colors, onVoice)
                 RoundButton("⚙", "Beállítások", colors, onSettings)
                 if (canFollow) {
                     RoundButton("➤", "Vissza a kamionhoz", colors, onFollow)
