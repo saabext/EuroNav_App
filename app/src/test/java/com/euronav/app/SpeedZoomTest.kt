@@ -10,9 +10,9 @@ class SpeedZoomTest {
         assertEquals(CLOSEST_ZOOM, zoomForSpeed(0.0), 1e-9)
         assertEquals(CLOSEST_ZOOM, zoomForSpeed(40.0), 1e-9)
         assertEquals(CLOSEST_ZOOM, zoomForSpeed(-10.0), 1e-9)
-        assertEquals(4.0, zoomForSpeed(70.0), 1e-9)
-        assertEquals(4.0, zoomForSpeed(120.0), 1e-9)
-        assertEquals(1.0, zoomForSpeed(55.0), 1e-9)
+        assertEquals(FAST_ZOOM, zoomForSpeed(70.0), 1e-9)
+        assertEquals(FAST_ZOOM, zoomForSpeed(120.0), 1e-9)
+        assertEquals(kotlin.math.sqrt(CLOSEST_ZOOM * FAST_ZOOM), zoomForSpeed(55.0), 1e-9)
         assertTrue(zoomForSpeed(50.0) < zoomForSpeed(60.0))
     }
 

@@ -20,7 +20,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -57,6 +60,7 @@ fun NavigationScreen(
 ) {
     val colors = palette(night)
     val connected = link == Link.LIVE
+    var showJob by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxSize()) {
         MapView(telemetry, tiles, details, navigator.graph, navigator.signs, navigator.route, navigator.segment, night, unitsPerDp, freeView, onFreeView, onZoomBy)
 
@@ -86,10 +90,18 @@ fun NavigationScreen(
             ) {
                 RoundButton("+", "Nagyítás", colors, onZoomIn)
                 RoundButton("−", "Kicsinyítés", colors, onZoomOut)
+                RoundButton("📦", "Fuvar adatai", colors) { showJob = !showJob }
                 RoundButton("⚙", "Beállítások", colors, onSettings)
                 if (canFollow) {
                     RoundButton("➤", "Vissza a kamionhoz", colors, onFollow)
                 }
+            }
+
+            if (showJob) {
+                JobPanel(
+                    telemetry, navigator.restDistance, colors, { showJob = false },
+                    Modifier.align(Alignment.CenterEnd).padding(end = 60.dp),
+                )
             }
 
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
@@ -98,7 +110,7 @@ fun NavigationScreen(
                     SpeedLimit(limit)
                     Spacer(Modifier.height(10.dp))
                 }
-                BottomBar(telemetry, connected, navigator.target, navigator.restDistance, colors)
+                BottomBar(telemetry, connected, colors)
             }
         }
     }
@@ -235,58 +247,5 @@ private fun SpeedLimit(limit: Int) {
         contentAlignment = Alignment.Center,
     ) {
         Text("$limit", color = Color(0xFF111A2E), fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
-    }
-}
-
-@Composable
-private fun BottomBar(telemetry: Telemetry, connected: Boolean, target: JobTarget?, restDistance: Double?, colors: Palette) {
-    val shape = RoundedCornerShape(22.dp)
-    val hasRoute = connected && telemetry.routeMeters > 0
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Column(
-            modifier = Modifier.width(92.dp).height(122.dp).shadow(6.dp, shape).background(colors.card, shape),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-        ) {
-            val speed = if (connected) telemetry.speedKmh.roundToInt().toString() else "–"
-            Text(speed, color = colors.ink, fontSize = 34.sp, fontWeight = FontWeight.ExtraBold)
-            Text("km/h", color = colors.sub, fontSize = 13.sp)
-        }
-        Column(
-            modifier = Modifier.weight(1f).height(122.dp).shadow(6.dp, shape).background(colors.card, shape)
-                .padding(horizontal = 20.dp),
-            verticalArrangement = Arrangement.Center,
-        ) {
-            if (connected && target != null) {
-                Text(
-                    target.label,
-                    color = colors.ink,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            val time = if (hasRoute) formatDuration((telemetry.routeSeconds / 60).roundToInt()) else "Nincs útvonal"
-            Text(time, color = colors.eta, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold)
-            if (hasRoute) {
-                val km = (telemetry.routeMeters / 1000).roundToInt()
-                Text(
-                    "$km km · érkezés ${arrivalTime(telemetry.gameTime, telemetry.routeSeconds)}",
-                    color = colors.ink,
-                    fontSize = 14.sp,
-                )
-            }
-            if (connected) {
-                Text(
-                    "Vezethetsz még ${formatDuration(telemetry.restMinutes.roundToInt())}" +
-                        restDistance?.let { " · P ${mapKilometers(it)} km" }.orEmpty(),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    color = colors.sub,
-                    fontSize = 13.sp,
-                )
-            }
-        }
     }
 }

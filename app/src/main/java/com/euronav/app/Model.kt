@@ -19,6 +19,11 @@ data class Telemetry(
     val sourceCompany: String = "",
     val sourceCompanyId: String = "",
     val cargo: String = "",
+    val cargoTonnes: Double = 0.0,
+    val income: Long = 0,
+    val deliveryMinutes: Double = 0.0,
+    /** 0..1 */
+    val cargoDamage: Double = 0.0,
     val trailerAttached: Boolean = false,
     /** null, ha a híd régebbi, és ezt nem küldi. */
     val cargoLoaded: Boolean? = null,

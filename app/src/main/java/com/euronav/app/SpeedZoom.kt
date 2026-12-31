@@ -11,8 +11,8 @@ const val WIDEST_ZOOM = 8.0
 private const val SLOW_KMH = 40.0
 private const val FAST_KMH = 70.0
 
-/** 70 km/h felett ekkora nézetben nagyjából a következő 3 km látszik az útból. */
-private const val FAST_ZOOM = 4.0
+/** 70 km/h felett ekkora nézetben, a hátradöntött térképen a következő néhány km látszik az útból. */
+const val FAST_ZOOM = 2.5
 
 /** Ennyi idő alatt teszi meg a nagyítás a hátralévő út kétharmadát. */
 private const val SMOOTH_SECONDS = 1.2

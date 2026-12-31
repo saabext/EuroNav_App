@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import kotlin.math.abs
@@ -21,6 +22,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
@@ -33,13 +35,14 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
 import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.hypot
+import kotlin.math.sin
+import kotlin.math.sqrt
 
-private const val TRUCK_Y = 0.68f
-private const val TILT_DEGREES = 40f
 private const val MAX_TILES = 100
 
 /** Eddig a nézetig (méter/dp) látszanak az ikonok; a gyors haladás tág nézete 4 méter/dp. */
@@ -73,7 +76,7 @@ fun MapView(
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .background(colors.land)
+            .background(mapGround(night))
             .clipToBounds()
             .pointerInput(Unit) {
                 // Egy mozdulaton belül több esemény is jöhet két rajzolás között, ezért helyben is követjük.
@@ -88,7 +91,7 @@ fun MapView(
                         seen = shown
                     }
                     val start = last ?: currentTelemetry.let { FreeView(it.x, it.z, it.heading) }
-                    val tilt = cos(Math.toRadians(TILT_DEGREES.toDouble()))
+                    val tilt = cos(Math.toRadians(Perspective.TILT_DEGREES))
                     val next = start.moved(
                         panX = pan.x.toDouble(),
                         panY = pan.y / tilt,
@@ -102,19 +105,21 @@ fun MapView(
         contentAlignment = Alignment.Center,
     ) {
         val density = LocalDensity.current.density
-        val screenHeightPx = constraints.maxHeight.toFloat()
-        // A vászon nagyobb a képernyőnél, hogy döntve és forgatva se maradjon üres sarok.
-        val canvasWidth = maxWidth * 2
-        val canvasHeight = maxHeight * 2
-        val anchorFraction = 0.5f + (TRUCK_Y - 0.5f) / 2f
+        val view = remember(constraints) { Perspective(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat()) }
+        // A vászon a kamionnál a képernyőhöz igazodik, de a távolban szélesebb és jóval magasabb nála.
+        val halfWidth = view.halfWidth(view.ahead)
+        val fullHeight = view.ahead + view.behind
+        val anchorFraction = view.ahead / fullHeight
 
         Box(
             modifier = Modifier
-                .requiredSize(canvasWidth, canvasHeight)
+                .requiredSize((halfWidth * 2 / density).dp, (fullHeight / density).dp)
                 .graphicsLayer {
+                    // A vászon közepe a képernyő közepén van; onnan kerül a kamion pontja a helyére.
+                    translationY = view.truckY - view.height / 2 - (anchorFraction - 0.5f) * size.height
                     transformOrigin = TransformOrigin(0.5f, anchorFraction)
-                    rotationX = TILT_DEGREES
-                    cameraDistance = screenHeightPx * 1.5f / 72f
+                    rotationX = Perspective.TILT_DEGREES.toFloat()
+                    cameraDistance = view.camera / 72f
                 },
         ) {
             Canvas(Modifier.fillMaxSize()) {
@@ -122,8 +127,11 @@ fun MapView(
                 val info = tiles.info ?: return@Canvas
                 val anchor = Offset(size.width / 2f, size.height * anchorFraction)
                 val unitsPerPx = unitsPerDp / density
-                val radius = hypot(size.width / 2f, anchor.y) * unitsPerPx
-                val zoom = info.zoomForView(unitsPerPx, radius, MAX_TILES)
+                val radius = hypot(halfWidth, view.ahead) * unitsPerPx
+                // Éles csempék csak a kamion környékén kellenek, a távolban elég a durva előkép.
+                val sharp = view.height * 1.2f
+                val sharpRadius = sqrt(view.width * view.height * 2.0) / 2 * unitsPerPx
+                val zoom = info.zoomForView(unitsPerPx, sharpRadius, MAX_TILES)
                 val spanX = info.tileSpanX(zoom)
                 val spanY = info.tileSpanY(zoom)
                 val centerX = freeView?.x ?: telemetry.x
@@ -145,50 +153,59 @@ fun MapView(
                 // A kamionhoz legközelebbi csempék jönnek először.
                 val midX = (centerX - info.x1) / spanX - 0.5
                 val midY = (centerZ - info.y1) / spanY - 0.5
+                fun inView(x: Double, z: Double, margin: Double, limit: Float): Boolean {
+                    val dx = (x - centerX) / unitsPerPx
+                    val dz = (z - centerZ) / unitsPerPx
+                    return view.isVisible(
+                        right = (dx * cos(bearing) + dz * sin(bearing)).toFloat(),
+                        forward = (dx * sin(bearing) - dz * cos(bearing)).toFloat(),
+                        margin = (margin / unitsPerPx).toFloat(),
+                        limit = limit,
+                    )
+                }
+
                 val visible = (fromX..toX)
                     .flatMap { tx -> (fromY..toY).map { ty -> tx to ty } }
+                    .filter { (tx, ty) ->
+                        inView(info.x1 + (tx + 0.5) * spanX, info.y1 + (ty + 0.5) * spanY, spanX * 0.71, sharp)
+                    }
                     .sortedBy { (tx, ty) -> (tx - midX) * (tx - midX) + (ty - midY) * (ty - midY) }
 
-                // Durva előkép: kevés, nagy csempe, amely azonnal kitölti a területet.
+                // Durva előkép: kevés, nagy csempe, amely azonnal kitölti a teljes területet a horizontig.
                 val coarse = (zoom - 3).coerceAtLeast(info.minZoom)
                 val step = zoom - coarse
-                if (step > 0) {
-                    visible.map { (tx, ty) -> (tx shr step) to (ty shr step) }
-                        .distinct()
-                        .forEach { (px, py) -> tiles.get(coarse, px, py) }
-                }
+                val coarseSpanX = info.tileSpanX(coarse)
+                val coarseSpanY = info.tileSpanY(coarse)
+                val coarseVisible = ((fromX shr step)..(toX shr step))
+                    .flatMap { px -> ((fromY shr step)..(toY shr step)).map { py -> px to py } }
+                    .filter { (px, py) ->
+                        inView(info.x1 + (px + 0.5) * coarseSpanX, info.y1 + (py + 0.5) * coarseSpanY, coarseSpanX * 0.71, view.ahead)
+                    }
+                val coarseSize = IntSize(ceil(coarseSpanX / unitsPerPx).toInt() + 1, ceil(coarseSpanY / unitsPerPx).toInt() + 1)
 
                 withTransform({
                     rotate(-Math.toDegrees(bearing).toFloat(), anchor)
                 }) {
-                    for ((tx, ty) in visible) {
+                    for ((px, py) in coarseVisible) {
+                        val image = tiles.get(coarse, px, py) ?: continue
+                        val left = anchor.x + (info.x1 + px * coarseSpanX - centerX) / unitsPerPx
+                        val top = anchor.y + (info.y1 + py * coarseSpanY - centerZ) / unitsPerPx
+                        drawImage(image, dstOffset = IntOffset(floor(left).toInt(), floor(top).toInt()), dstSize = coarseSize, colorFilter = filter)
+                    }
+                    if (step > 0) for ((tx, ty) in visible) {
                         val left = anchor.x + (info.x1 + tx * spanX - centerX) / unitsPerPx
                         val top = anchor.y + (info.y1 + ty * spanY - centerZ) / unitsPerPx
                         val offset = IntOffset(floor(left).toInt(), floor(top).toInt())
                         val target = IntSize(width, height)
-                        val image = tiles.get(zoom, tx, ty)
-                        if (image != null) {
-                            drawImage(image, dstOffset = offset, dstSize = target, colorFilter = filter)
-                        } else if (step > 0) {
-                            val parent = tiles.peek(coarse, tx shr step, ty shr step) ?: continue
-                            val parts = 1 shl step
-                            val part = IntSize(parent.width / parts, parent.height / parts)
-                            drawImage(
-                                image = parent,
-                                srcOffset = IntOffset((tx % parts) * part.width, (ty % parts) * part.height),
-                                srcSize = part,
-                                dstOffset = offset,
-                                dstSize = target,
-                                colorFilter = filter,
-                            )
-                        }
+                        val image = tiles.get(zoom, tx, ty) ?: continue
+                        drawImage(image, dstOffset = offset, dstSize = target, colorFilter = filter)
                     }
                 }
 
                 withTransform({
                     rotate(-Math.toDegrees(bearing).toFloat(), anchor)
                 }) {
-                    details.draw(this, graph, night, anchor, centerX, centerZ, bearing, unitsPerPx, unitsPerDp)
+                    details.draw(this, graph, night, anchor, centerX, centerZ, bearing, unitsPerPx, unitsPerDp, view)
                 }
 
                 if (route != null) {
@@ -199,53 +216,85 @@ fun MapView(
                     }
                 }
 
-                if (signs != null) {
-                    withTransform({
-                        rotate(-Math.toDegrees(bearing).toFloat(), anchor)
-                    }) {
-                        // A lámpák és átjárók kerüljenek felülre.
-                        for (sign in signs.near(centerX, centerZ, radius).sortedByDescending { it.kind }) {
-                            if (unitsPerDp > visibleUntil(sign.kind)) continue
-                            val at = Offset(
-                                (anchor.x + (sign.x - centerX) / unitsPerPx).toFloat(),
-                                (anchor.y + (sign.z - centerZ) / unitsPerPx).toFloat(),
-                            )
-                            // Az ikon a képernyőhöz képest álljon egyenesen.
-                            withTransform({ rotate(Math.toDegrees(bearing).toFloat(), at) }) {
-                                when (sign.kind) {
-                                    SignKind.TRAFFIC_LIGHT -> trafficLight(at, density)
-                                    SignKind.LEVEL_CROSSING -> levelCrossing(at, 13f * density)
-                                    SignKind.PARKING -> parking(at, density, fuel = false)
-                                    SignKind.REST_AREA -> parking(at, density, fuel = true)
-                                }
-                            }
-                        }
-                    }
-                }
-
-                val s = 14f * density
                 val truck = Offset(
                     (anchor.x + (telemetry.x - centerX) / unitsPerPx).toFloat(),
                     (anchor.y + (telemetry.z - centerZ) / unitsPerPx).toFloat(),
                 )
-                val arrow = Path().apply {
-                    moveTo(truck.x, truck.y - s * 1.4f)
-                    lineTo(truck.x + s, truck.y + s)
-                    lineTo(truck.x, truck.y + s * 0.4f)
-                    lineTo(truck.x - s, truck.y + s)
-                    close()
-                }
                 // A nyíl a térképpel együtt fordul, ezen belül a kamion saját irányába áll.
                 withTransform({
                     rotate(-Math.toDegrees(bearing).toFloat(), anchor)
                     rotate(Math.toDegrees(telemetry.heading).toFloat(), truck)
-                }) {
-                    drawPath(arrow, Color(0xFFF08A1D))
-                    drawPath(arrow, Color.White, style = Stroke(width = 3f * density))
-                }
+                }) { truckArrow(truck, 22f * density) }
             }
         }
+
+        // Az ikonok nem fekszenek a térképre, hanem a helyük fölött állnak, és a távolban kisebbek.
+        Canvas(Modifier.fillMaxSize()) {
+            val unitsPerPx = unitsPerDp / density
+            val centerX = freeView?.x ?: telemetry.x
+            val centerZ = freeView?.z ?: telemetry.z
+            val bearing = freeView?.bearing ?: telemetry.heading
+            val reach = hypot(halfWidth, view.ahead) * unitsPerPx
+            signs?.near(centerX, centerZ, reach.toDouble()).orEmpty()
+                .filter { unitsPerDp <= visibleUntil(it.kind) }
+                .map { sign ->
+                    val dx = (sign.x - centerX) / unitsPerPx
+                    val dz = (sign.z - centerZ) / unitsPerPx
+                    Triple(
+                        sign.kind,
+                        (dx * cos(bearing) + dz * sin(bearing)).toFloat(),
+                        (dx * sin(bearing) - dz * cos(bearing)).toFloat(),
+                    )
+                }
+                .filter { (_, right, forward) -> view.isVisible(right, forward, 20f * density) }
+                .sortedByDescending { it.third } // a közelebbi takarja a távolabbit
+                .forEach { (kind, right, forward) ->
+                    val size = density * (view.scale(forward) * 1.15f).coerceIn(0.5f, 1.15f)
+                    val at = Offset(view.screenX(right, forward), view.screenY(forward) - 13f * size)
+                    when (kind) {
+                        SignKind.TRAFFIC_LIGHT -> trafficLight(at, size)
+                        SignKind.LEVEL_CROSSING -> levelCrossing(at, 13f * size)
+                        SignKind.PARKING -> parking(at, size, fuel = false)
+                        SignKind.REST_AREA -> parking(at, size, fuel = true)
+                    }
+                }
+
+            // Pára a horizont felé: elfedi a térkép szélét, és mélységet ad.
+            val haze = if (night) Color(0xFF0B1120) else Color(0xFFA7B6CF)
+            drawRect(
+                Brush.verticalGradient(
+                    Perspective.HAZE_FULL to haze,
+                    (Perspective.HAZE_FULL + Perspective.HAZE_END) / 2 to haze.copy(alpha = 0.45f),
+                    Perspective.HAZE_END to haze.copy(alpha = 0f),
+                ),
+                size = Size(this.size.width, this.size.height * Perspective.HAZE_END),
+            )
+        }
     }
+}
+
+/** A térképképek alapszíne; ez látszik, amíg nincs csempe. */
+private fun mapGround(night: Boolean) = if (night) Color(0xFF20253D) else Color(0xFF484E66)
+
+/** Térhatású nyíl: árnyék, világosabb bal és sötétebb jobb oldal. */
+private fun DrawScope.truckArrow(at: Offset, s: Float) {
+    fun half(side: Float) = Path().apply {
+        moveTo(at.x, at.y - s * 2.3f)
+        lineTo(at.x + side * s, at.y + s * 1.15f)
+        lineTo(at.x, at.y + s * 0.55f)
+        close()
+    }
+    val outline = Path().apply {
+        moveTo(at.x, at.y - s * 2.3f)
+        lineTo(at.x + s, at.y + s * 1.15f)
+        lineTo(at.x, at.y + s * 0.55f)
+        lineTo(at.x - s, at.y + s * 1.15f)
+        close()
+    }
+    withTransform({ translate(s * 0.12f, s * 0.35f) }) { drawPath(outline, Color(0x66000000)) }
+    drawPath(outline, Color.White, style = Stroke(s * 0.3f, join = StrokeJoin.Round))
+    drawPath(half(-1f), Color(0xFFFFAB4A))
+    drawPath(half(1f), Color(0xFFE07A10))
 }
 
 /** A hátralévő útvonal kék vonala; a kompszakasz szaggatott. */

@@ -15,7 +15,6 @@ import androidx.compose.ui.graphics.drawscope.withTransform
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
-import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -73,6 +72,7 @@ class MapDetails(context: Context) {
         bearing: Double,
         unitsPerPx: Double,
         unitsPerDp: Double,
+        view: Perspective,
     ) {
         val shapes = buildings
         if (network !== graph || shapes !== source) {
@@ -83,20 +83,17 @@ class MapDetails(context: Context) {
         val alpha = ((DETAIL_UNTIL - unitsPerDp) / (DETAIL_UNTIL - DETAIL_FULL)).coerceIn(0.0, 1.0).toFloat()
         if (alpha == 0f || (network == null && shapes == null)) return
 
-        // Csak a képernyőre eső négyzetek: oldalt, előre és hátra külön határral.
-        val margin = DETAIL_CELL * 0.75
-        val side = scope.size.width / 2 * unitsPerPx + margin
-        val ahead = anchor.y * unitsPerPx + margin
-        val behind = (scope.size.height - anchor.y) * unitsPerPx + margin
-        val reach = maxOf(side, ahead)
+        // Csak a képernyőre eső négyzetek.
+        val margin = (DETAIL_CELL * 0.75 / unitsPerPx).toFloat()
+        val reach = view.ahead * unitsPerPx + DETAIL_CELL
         val visible = ArrayList<Triple<Int, Int, Double>>()
         for (cx in detailCell(centerX - reach)..detailCell(centerX + reach)) {
             for (cz in detailCell(centerZ - reach)..detailCell(centerZ + reach)) {
                 val dx = (cx + 0.5) * DETAIL_CELL - centerX
                 val dz = (cz + 0.5) * DETAIL_CELL - centerZ
-                val forward = dx * sin(bearing) - dz * cos(bearing)
-                val right = dx * cos(bearing) + dz * sin(bearing)
-                if (abs(right) <= side && forward <= ahead && forward >= -behind) {
+                val forward = (dx * sin(bearing) - dz * cos(bearing)) / unitsPerPx
+                val right = (dx * cos(bearing) + dz * sin(bearing)) / unitsPerPx
+                if (view.isVisible(right.toFloat(), forward.toFloat(), margin)) {
                     visible.add(Triple(cx, cz, dx * dx + dz * dz))
                 }
             }
