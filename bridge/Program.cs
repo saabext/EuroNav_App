@@ -40,7 +40,7 @@ internal static class Program
 
         PrintBanner(port, demoMode, tilesRoot);
 
-        var clients = new ConcurrentDictionary<Guid, WebSocket>();
+        var clients = new ConcurrentDictionary<Guid, TelemetryClient>();
         using var reader = new ScsSharedMemoryReader();
         TelemetryFrameDto? latestFrame = null;
 
@@ -48,31 +48,37 @@ internal static class Program
         var broadcastTask = Task.Run(async () =>
         {
             var interval = TimeSpan.FromMilliseconds(1000.0 / BroadcastHz);
+            long lastSent = 0, lastError = -10_001;
             while (!cts.IsCancellationRequested)
             {
-                var frame = reader.ReadFrame(demoMode);
-                if (frame is not null)
+                try
                 {
-                    latestFrame = frame;
-                    var jsonBytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(frame));
-                    var segment = new ArraySegment<byte>(jsonBytes);
-
-                    foreach (var (id, socket) in clients)
+                    var frame = reader.ReadFrame(demoMode);
+                    if (frame is not null)
                     {
-                        if (socket.State != WebSocketState.Open)
+                        latestFrame = frame;
+                        var jsonBytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(frame));
+                        foreach (var (id, client) in clients)
                         {
-                            clients.TryRemove(id, out _);
-                            continue;
+                            if (!client.Offer(jsonBytes)) Drop(clients, id);
                         }
-                        try
-                        {
-                            await socket.SendAsync(segment, WebSocketMessageType.Text, true, cts.Token);
-                        }
-                        catch
-                        {
-                            clients.TryRemove(id, out _);
-                        }
+                        lastSent = Environment.TickCount64;
                     }
+                    else if (Environment.TickCount64 - lastSent >= 1000)
+                    {
+                        // A játék nem fut: életjel, hogy a telefon tudja, a híd él.
+                        foreach (var (id, client) in clients)
+                        {
+                            if (!client.Offer(Heartbeat)) Drop(clients, id);
+                        }
+                        lastSent = Environment.TickCount64;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    // Egy hibás keret nem állíthatja le a sugárzást.
+                    if (Environment.TickCount64 - lastError > 10_000) Console.WriteLine($"[!] {ex.Message}");
+                    lastError = Environment.TickCount64;
                 }
                 await Task.Delay(interval, cts.Token);
             }
@@ -97,7 +103,7 @@ internal static class Program
                 {
                     var wsContext = await ctx.AcceptWebSocketAsync(null);
                     var id = Guid.NewGuid();
-                    clients[id] = wsContext.WebSocket;
+                    clients[id] = new TelemetryClient(wsContext.WebSocket);
                     Console.WriteLine($"[+] Android client connected ({ctx.Request.RemoteEndPoint}) — Active: {clients.Count}");
 
                     _ = Task.Run(async () =>
@@ -135,6 +141,13 @@ internal static class Program
         }
 
         await broadcastTask;
+    }
+
+    private static readonly byte[] Heartbeat = Encoding.UTF8.GetBytes("{\"heartbeat\":true}");
+
+    private static void Drop(ConcurrentDictionary<Guid, TelemetryClient> clients, Guid id)
+    {
+        if (clients.TryRemove(id, out var client)) client.Abort();
     }
 
     private static async Task HandleHttpRequestAsync(

@@ -1,6 +1,8 @@
 package com.euronav.app
 
 import android.content.Context
+import android.media.AudioManager
+import android.media.ToneGenerator
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -28,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -49,7 +52,10 @@ private fun App() {
     var unitsPerDp by remember { mutableStateOf(1.0) }
     var freeView by remember { mutableStateOf<FreeView?>(null) }
     var telemetry by remember { mutableStateOf(Telemetry()) }
-    var connected by remember { mutableStateOf(false) }
+    var link by remember { mutableStateOf(Link.DISCONNECTED) }
+    var wifi by remember { mutableStateOf<WifiLink?>(null) }
+    // Hálózatok, amelyeken ez a híd már elérhető volt.
+    var knownNetworks by remember { mutableStateOf(prefs.getStringSet("networks", null).orEmpty().toSet()) }
     var showSettings by remember { mutableStateOf(host.isBlank()) }
 
     val scope = rememberCoroutineScope()
@@ -61,14 +67,43 @@ private fun App() {
                 telemetry = it
                 navigator.update(it, tiles.cities)
             },
-            onConnected = { connected = it },
+            onLink = { link = it },
         )
+    }
+    val monitor = remember {
+        WifiMonitor(context.applicationContext) {
+            wifi = it
+            client.reconnectNow()
+        }
+    }
+    DisposableEffect(Unit) {
+        monitor.start()
+        onDispose { monitor.stop() }
     }
 
     DisposableEffect(host) {
         client.connect(host)
         onDispose { client.close() }
     }
+    LaunchedEffect(link, wifi) {
+        val seen = wifi?.fingerprint.orEmpty()
+        if (link != Link.DISCONNECTED && seen.isNotEmpty() && seen !in knownNetworks) {
+            // Átmeneti állapotból ne tanuljunk: a kapcsolatnak néhány másodpercig élnie kell.
+            delay(5000)
+            knownNetworks = knownNetworks + seen
+            prefs.edit().putStringSet("networks", knownNetworks).apply()
+        }
+    }
+    val problem = if (link == Link.DISCONNECTED && host.isNotBlank()) diagnose(host, wifi, knownNetworks) else null
+    val wrongNetwork = problem == NetworkProblem.WRONG_NETWORK || problem == NetworkProblem.NO_WIFI
+    LaunchedEffect(wrongNetwork) {
+        if (wrongNetwork) {
+            // Rövid váltásnál ne szóljon feleslegesen.
+            delay(3000)
+            beep()
+        }
+    }
+
     LaunchedEffect(host) { tiles.load(host) }
     LaunchedEffect(host) { navigator.load(host) }
 
@@ -76,7 +111,10 @@ private fun App() {
     MaterialTheme(colorScheme = if (night) darkColorScheme() else lightColorScheme()) {
         NavigationScreen(
             telemetry = telemetry,
-            connected = connected,
+            link = link,
+            problem = problem,
+            wifi = wifi,
+            host = host,
             tiles = tiles,
             navigator = navigator,
             night = night,
@@ -94,6 +132,10 @@ private fun App() {
                 mode = mode,
                 onDismiss = { showSettings = false },
                 onSave = { newHost, newMode ->
+                    if (newHost != host) {
+                        knownNetworks = emptySet()
+                        prefs.edit().remove("networks").apply()
+                    }
                     host = newHost
                     mode = newMode
                     prefs.edit().putString("host", newHost).putString("mode", newMode.name).apply()
@@ -101,6 +143,21 @@ private fun App() {
                 },
             )
         }
+    }
+}
+
+/** Kétszer csippan, hogy vezetés közben is feltűnjön. */
+private suspend fun beep() {
+    try {
+        val tone = ToneGenerator(AudioManager.STREAM_MUSIC, 90)
+        try {
+            tone.startTone(ToneGenerator.TONE_PROP_BEEP2, 400)
+            delay(600)
+        } finally {
+            tone.release()
+        }
+    } catch (e: RuntimeException) {
+        // Foglalt hangeszköz: marad a képernyős figyelmeztetés.
     }
 }
 

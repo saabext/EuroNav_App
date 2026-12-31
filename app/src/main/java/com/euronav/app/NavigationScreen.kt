@@ -36,7 +36,10 @@ import kotlin.math.roundToInt
 @Composable
 fun NavigationScreen(
     telemetry: Telemetry,
-    connected: Boolean,
+    link: Link,
+    problem: NetworkProblem?,
+    wifi: WifiLink?,
+    host: String,
     tiles: TileStore,
     navigator: Navigator,
     night: Boolean,
@@ -49,6 +52,7 @@ fun NavigationScreen(
     onZoomBy: (Float) -> Unit,
 ) {
     val colors = palette(night)
+    val connected = link == Link.LIVE
     Box(Modifier.fillMaxSize()) {
         MapView(telemetry, tiles, navigator.route, navigator.segment, night, unitsPerDp, freeView, onFreeView, onZoomBy)
 
@@ -57,8 +61,10 @@ fun NavigationScreen(
                 placeName(tiles.cities, telemetry.x, telemetry.z)
             }
             val notice = navigator.status
-            TopCard(
-                telemetry, connected, tiles.info != null, tiles.error, notice, navigator.guidance, navigator.target, place, colors,
+            if (link != Link.LIVE) {
+                ConnectionCard(link, problem, wifi, host, colors, Modifier.align(Alignment.TopCenter))
+            } else TopCard(
+                telemetry, tiles.info != null, tiles.error, notice, navigator.guidance, navigator.target, place, colors,
                 Modifier.align(Alignment.TopCenter),
             )
 
@@ -89,7 +95,6 @@ fun NavigationScreen(
 @Composable
 private fun TopCard(
     telemetry: Telemetry,
-    connected: Boolean,
     hasMap: Boolean,
     mapError: String?,
     routeNotice: String?,
@@ -102,10 +107,6 @@ private fun TopCard(
     val title: String
     val detail: String
     when {
-        !connected -> {
-            title = "Nincs kapcsolat"
-            detail = "Indítsd el a Windows-hidat, és add meg a PC címét (⚙)."
-        }
         !hasMap -> {
             title = "Térkép betöltése"
             detail = "A híd mellett kell lennie a tiles mappának."
@@ -126,16 +127,16 @@ private fun TopCard(
             .background(colors.top, RoundedCornerShape(22.dp))
             .padding(horizontal = 20.dp, vertical = 14.dp),
     ) {
-        if (connected && hasMap && guidance != null) {
+        if (hasMap && guidance != null) {
             ManeuverContent(guidance, target?.label.orEmpty())
         } else {
             Text(title, color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold)
             Text(detail, color = Color(0xFFD5DCEC), fontSize = 15.sp)
         }
-        if (connected && routeNotice != null) {
+        if (routeNotice != null) {
             Text(routeNotice, color = Color(0xFF8FC2FF), fontSize = 13.sp)
         }
-        if (connected && mapError != null) {
+        if (mapError != null) {
             Text(mapError, color = Color(0xFFFFC53D), fontSize = 12.sp)
         }
     }

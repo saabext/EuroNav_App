@@ -2,6 +2,7 @@ package com.euronav.app
 
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -10,67 +11,113 @@ import okhttp3.WebSocketListener
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
-/** WebSocket kapcsolat a Windows-hídhoz, automatikus újracsatlakozással. */
+private const val RETRY_MILLIS = 1500L
+private const val SILENCE_MILLIS = 6000L
+
+enum class Link { DISCONNECTED, WAITING_FOR_GAME, LIVE }
+
+/**
+ * WebSocket kapcsolat a Windows-hídhoz. Amíg be nem zárják, korlátlanul újrapróbálkozik;
+ * a némán megszakadt kapcsolatot arról veszi észre, hogy nem jön semmilyen üzenet.
+ */
 class BridgeClient(
     private val onFrame: (Telemetry) -> Unit,
-    private val onConnected: (Boolean) -> Unit,
+    private val onLink: (Link) -> Unit,
 ) {
-    private val http = OkHttpClient.Builder().pingInterval(10, TimeUnit.SECONDS).build()
+    private val http = OkHttpClient.Builder()
+        .connectTimeout(4, TimeUnit.SECONDS)
+        .pingInterval(5, TimeUnit.SECONDS)
+        .build()
     private val main = Handler(Looper.getMainLooper())
     private var socket: WebSocket? = null
     private var url: String? = null
-    private var generation = 0
+
+    /** Csak a legutóbbi próbálkozás eseményei számítanak. */
+    private var attempt = 0
+    private var lastMessageAt = 0L
+
+    private val reconnect = Runnable { open() }
+    private val watchdog = object : Runnable {
+        override fun run() {
+            if (SystemClock.elapsedRealtime() - lastMessageAt > SILENCE_MILLIS) lost(attempt)
+            main.postDelayed(this, 1000)
+        }
+    }
 
     fun connect(host: String) {
         close()
         if (host.isBlank()) return
         url = "ws://$host:25555/telemetry"
-        open(generation)
+        open()
+    }
+
+    /** Hálózatváltáskor azonnal, a várakozást átugorva próbálkozik. */
+    fun reconnectNow() {
+        if (url == null) return
+        onLink(Link.DISCONNECTED)
+        open()
     }
 
     fun close() {
-        generation++
+        attempt++
         main.removeCallbacksAndMessages(null)
         socket?.cancel()
         socket = null
         url = null
-        onConnected(false)
+        onLink(Link.DISCONNECTED)
     }
 
-    private fun open(current: Int) {
-        val target = url ?: return
+    private fun open() {
         val request = try {
-            Request.Builder().url(target).build()
+            Request.Builder().url(url ?: return).build()
         } catch (e: IllegalArgumentException) {
             return
         }
+        main.removeCallbacks(reconnect)
+        main.removeCallbacks(watchdog)
+        socket?.cancel()
+        val current = ++attempt
         socket = http.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) = post(current) {
-                onConnected(true)
+                lastMessageAt = SystemClock.elapsedRealtime()
+                main.postDelayed(watchdog, 1000)
+                onLink(Link.WAITING_FOR_GAME)
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
-                val frame = parse(text) ?: return
-                post(current) { onFrame(frame) }
+                val frame = parse(text)
+                post(current) {
+                    lastMessageAt = SystemClock.elapsedRealtime()
+                    if (frame == null) {
+                        onLink(Link.WAITING_FOR_GAME)
+                    } else {
+                        onLink(Link.LIVE)
+                        onFrame(frame)
+                    }
+                }
             }
 
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
                 webSocket.close(1000, null)
-                retry(current)
+                post(current) { lost(current) }
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) =
-                retry(current)
+                post(current) { lost(current) }
         })
     }
 
-    private fun retry(current: Int) = post(current) {
-        onConnected(false)
-        main.postDelayed({ if (current == generation) open(current) }, 2000)
+    private fun lost(current: Int) {
+        if (current != attempt) return
+        attempt++
+        main.removeCallbacks(watchdog)
+        socket?.cancel()
+        onLink(Link.DISCONNECTED)
+        main.postDelayed(reconnect, RETRY_MILLIS)
     }
 
     private fun post(current: Int, block: () -> Unit) {
-        main.post { if (current == generation) block() }
+        main.post { if (current == attempt) block() }
     }
 
     private fun parse(text: String): Telemetry? = try {
