@@ -1,0 +1,181 @@
+package com.euronav.app
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
+
+@Composable
+fun NavigationScreen(
+    telemetry: Telemetry,
+    connected: Boolean,
+    tiles: TileStore,
+    night: Boolean,
+    unitsPerDp: Double,
+    onZoomIn: () -> Unit,
+    onZoomOut: () -> Unit,
+    onSettings: () -> Unit,
+) {
+    val colors = palette(night)
+    Box(Modifier.fillMaxSize()) {
+        MapView(telemetry, tiles, night, unitsPerDp)
+
+        Box(Modifier.fillMaxSize().safeDrawingPadding().padding(12.dp)) {
+            TopCard(telemetry, connected, tiles.info != null, colors, Modifier.align(Alignment.TopCenter))
+
+            Column(
+                modifier = Modifier.align(Alignment.CenterEnd),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                RoundButton("+", "Nagyítás", colors, onZoomIn)
+                RoundButton("−", "Kicsinyítés", colors, onZoomOut)
+                RoundButton("⚙", "Beállítások", colors, onSettings)
+            }
+
+            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+                val limit = telemetry.speedLimitKmh.roundToInt()
+                if (connected && limit > 0) {
+                    SpeedLimit(limit)
+                    Spacer(Modifier.height(10.dp))
+                }
+                BottomBar(telemetry, connected, colors)
+            }
+        }
+    }
+}
+
+@Composable
+private fun TopCard(
+    telemetry: Telemetry,
+    connected: Boolean,
+    hasMap: Boolean,
+    colors: Palette,
+    modifier: Modifier,
+) {
+    val title: String
+    val detail: String
+    when {
+        !connected -> {
+            title = "Nincs kapcsolat"
+            detail = "Indítsd el a Windows-hidat, és add meg a PC címét (⚙)."
+        }
+        !hasMap -> {
+            title = "Térkép betöltése"
+            detail = "A híd mellett kell lennie a tiles mappának."
+        }
+        telemetry.destinationCity.isNotBlank() -> {
+            title = telemetry.destinationCity
+            detail = telemetry.destinationCompany.ifBlank { "Úti cél" }
+        }
+        else -> {
+            title = "Szabad vezetés"
+            detail = if (telemetry.paused) "A játék szünetel" else "Nincs aktív fuvar"
+        }
+    }
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .shadow(8.dp, RoundedCornerShape(22.dp))
+            .background(colors.top, RoundedCornerShape(22.dp))
+            .padding(horizontal = 20.dp, vertical = 14.dp),
+    ) {
+        Text(title, color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold)
+        Text(detail, color = Color(0xFFD5DCEC), fontSize = 15.sp)
+    }
+}
+
+@Composable
+private fun RoundButton(symbol: String, label: String, colors: Palette, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .size(48.dp)
+            .shadow(4.dp, CircleShape)
+            .clip(CircleShape)
+            .background(colors.card)
+            .clickable(onClick = onClick)
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(symbol, color = colors.ink, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun SpeedLimit(limit: Int) {
+    Box(
+        modifier = Modifier
+            .padding(start = 8.dp)
+            .size(56.dp)
+            .background(Color.White, CircleShape)
+            .border(6.dp, Color(0xFFD92D27), CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text("$limit", color = Color(0xFF111A2E), fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
+    }
+}
+
+@Composable
+private fun BottomBar(telemetry: Telemetry, connected: Boolean, colors: Palette) {
+    val shape = RoundedCornerShape(22.dp)
+    val hasRoute = connected && telemetry.routeMeters > 0
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(
+            modifier = Modifier.width(92.dp).height(104.dp).shadow(6.dp, shape).background(colors.card, shape),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            val speed = if (connected) telemetry.speedKmh.roundToInt().toString() else "–"
+            Text(speed, color = colors.ink, fontSize = 34.sp, fontWeight = FontWeight.ExtraBold)
+            Text("km/h", color = colors.sub, fontSize = 13.sp)
+        }
+        Column(
+            modifier = Modifier.weight(1f).height(104.dp).shadow(6.dp, shape).background(colors.card, shape)
+                .padding(horizontal = 20.dp),
+            verticalArrangement = Arrangement.Center,
+        ) {
+            val time = if (hasRoute) formatDuration((telemetry.routeSeconds / 60).roundToInt()) else "Nincs útvonal"
+            Text(time, color = colors.eta, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold)
+            if (hasRoute) {
+                val km = (telemetry.routeMeters / 1000).roundToInt()
+                Text(
+                    "$km km · érkezés ${arrivalTime(telemetry.gameTime, telemetry.routeSeconds)}",
+                    color = colors.ink,
+                    fontSize = 14.sp,
+                )
+            }
+            if (connected) {
+                Text(
+                    "Pihenőig ${formatDuration(telemetry.restMinutes.roundToInt())}",
+                    color = colors.sub,
+                    fontSize = 13.sp,
+                )
+            }
+        }
+    }
+}

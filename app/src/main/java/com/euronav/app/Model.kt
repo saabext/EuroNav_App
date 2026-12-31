@@ -1,0 +1,46 @@
+package com.euronav.app
+
+/** A Windows-híd egy telemetria-kerete, csak az app által használt mezőkkel. */
+data class Telemetry(
+    val x: Double = 0.0,
+    val z: Double = 0.0,
+    /** Irány radiánban, északtól az óramutató járása szerint. */
+    val heading: Double = 0.0,
+    val speedKmh: Double = 0.0,
+    val speedLimitKmh: Double = 0.0,
+    val gameTime: String = "12:00",
+    val restMinutes: Double = 0.0,
+    val routeMeters: Double = 0.0,
+    val routeSeconds: Double = 0.0,
+    val destinationCity: String = "",
+    val destinationCompany: String = "",
+    val paused: Boolean = false,
+)
+
+enum class ThemeMode(val label: String) { AUTO("Automatikus"), DAY("Nappali"), NIGHT("Éjszakai") }
+
+fun gameMinutes(label: String): Int? {
+    val parts = label.split(":")
+    if (parts.size != 2) return null
+    val h = parts[0].toIntOrNull() ?: return null
+    val m = parts[1].toIntOrNull() ?: return null
+    return if (h in 0..23 && m in 0..59) h * 60 + m else null
+}
+
+fun isNight(mode: ThemeMode, gameTime: String): Boolean = when (mode) {
+    ThemeMode.DAY -> false
+    ThemeMode.NIGHT -> true
+    ThemeMode.AUTO -> {
+        val hour = (gameMinutes(gameTime) ?: 720) / 60
+        hour >= 20 || hour < 6
+    }
+}
+
+fun formatDuration(minutes: Int): String =
+    if (minutes >= 60) "${minutes / 60} ó ${(minutes % 60).toString().padStart(2, '0')} p" else "$minutes p"
+
+fun arrivalTime(gameTime: String, routeSeconds: Double): String {
+    val now = gameMinutes(gameTime) ?: return "--:--"
+    val total = (now + (routeSeconds / 60).toInt()) % 1440
+    return "%02d:%02d".format(total / 60, total % 60)
+}

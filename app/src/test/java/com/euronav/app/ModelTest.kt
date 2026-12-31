@@ -1,0 +1,33 @@
+package com.euronav.app
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ModelTest {
+    @Test
+    fun nightFollowsGameTime() {
+        assertFalse(isNight(ThemeMode.AUTO, "19:59"))
+        assertTrue(isNight(ThemeMode.AUTO, "20:00"))
+        assertTrue(isNight(ThemeMode.AUTO, "05:59"))
+        assertFalse(isNight(ThemeMode.AUTO, "06:00"))
+    }
+
+    @Test
+    fun arrivalWrapsAtMidnight() {
+        assertEquals("00:26", arrivalTime("22:08", 138 * 60.0))
+    }
+
+    @Test
+    fun hostIsCleaned() {
+        assertEquals("192.168.1.20", cleanHost(" ws://192.168.1.20:25555/telemetry "))
+    }
+
+    @Test
+    fun zoomStaysInRange() {
+        val info = MapInfo(0.0, 65536.0, 0.0, 65536.0, 256, 0, 8)
+        assertEquals(8, info.zoomFor(0.1))
+        assertEquals(4, info.zoomFor(16.0))
+    }
+}
