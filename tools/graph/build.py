@@ -3,6 +3,23 @@ import pickle,time,heapq
 def side_dir(r_look): pass
 def vehicle(l): return 'road.' in l or 'slow_road' in l
 def key_grid(p): return (int(p[0]//2),int(p[1]//2))
+# 0. a játékos elől elzárt részek kihagyása
+# A térképen rejtett utak díszletek (AI-forgalom, lezárt ágak), a DLC-hez kötöttek a DLC nélkül le vannak zárva.
+_c=json.load(open('Cities.json')); _land={c['Country'].lower() for c in _c}; _city={c['Name'] for c in _c}
+has={'blke':bool(_land&{'romania','bulgaria','turkey'}), 'blkw':bool(_land&{'croatia','slovenia','serbia'}),
+     'iberia':bool(_land&{'spain','portugal'}), 'greece':'greece' in _land, 'polar':bool(_city&{'Tromsø','Rovaniemi','Alta','Kiruna'}),
+     'iceland':'iceland' in _land, 'russia':False, 'it':'italy' in _land, 'fr':'Paris' in _city, 'balt':'estonia' in _land,
+     'east':'poland' in _land, 'north':'norway' in _land}
+GUARDS={1:'east',2:'north',3:'fr',4:'it',5:'fr it',6:'balt',7:'balt east',8:'balt north',9:'blke',10:'blke east',11:'iberia',
+        12:'iberia fr',13:'russia',14:'balt russia',16:'blkw',17:'blkw east',18:'blkw blke',20:'greece',21:'greece blke',
+        22:'greece blkw',23:'polar',24:'polar balt',25:'polar north',26:'iceland',27:'iceland polar'}
+owned=lambda x: all(has[g] for g in GUARDS.get(x.get('dlc',0),'').split())
+print('hiányzó DLC-k:',[k for k,v in has.items() if not v])
+before=(len(d['roads']),len(d['prefabs']))
+d['roads']=[r for r in d['roads'] if not r.get('hidden') and owned(r)]
+_vis={u for r in d['roads'] for u in (r['s'],r['e'])}
+d['prefabs']=[p for p in d['prefabs'] if owned(p) and (not p.get('hidden') or sum(u in _vis for u in p['n'])>=2)]
+print('szűrés',before,'->',(len(d['roads']),len(d['prefabs'])))
 # 1. prefab ívek világkoordinátában + csomóponti portok
 prefs=[]; ends=collections.defaultdict(list)
 for it in d['prefabs']:
@@ -140,5 +157,19 @@ for uid,vs in portgrid.items():
                     a,b=(v,best[1]) if isend else (best[1],v)
                     E.append((a,b,[V[a],V[b]],2)); added+=1
 print('áthidalás',added,'csúcs',len(V),'él',len(E))
+# 5. megfordulás a valódi zsákutcák végén (telephely, kikötő); lezárt kereszteződés-ágban és autópályán nem
+motorway=lambda r: any('motorway' in x for x in LOOKS[r['l']]['left']+LOOKS[r['l']]['right'])
+slow_end={u for r in d['roads'] if not motorway(r) for u in (r['s'],r['e'])}
+hasout={e[0] for e in E}; hasin={e[1] for e in E}
+road_in={e[1] for e in E if e[3]!=1}; road_out={e[0] for e in E if e[3]!=1}
+turns=0
+for uid,vs in portgrid.items():
+    if uid not in slow_end: continue
+    ends_=[v for v in vs if v in road_in and v not in hasout]
+    starts_=[v for v in vs if v in road_out and v not in hasin]
+    if ends_ and starts_:
+        a,b=min(((a,b) for a in ends_ for b in starts_),key=lambda q:math.dist(V[q[0]],V[q[1]]))
+        E.append((a,b,[V[a],V[b]],4)); turns+=1
+print('megfordulók',turns)
 pickle.dump((dict(portgrid),lanes),open("ports.pkl","wb"),4)
 pickle.dump((V,E),open('graph.pkl','wb'),4)

@@ -8,7 +8,7 @@ V,E=pickle.load(open('graph.pkl','rb'))
 d=json.load(gzip.open('RoadData.json.gz','rt'))
 def plen(p): return sum(math.dist(a,b) for a,b in zip(p,p[1:]))
 # él: [honnan, hova, pontok, költség, komp]
-E=[[a,b,p,plen(p)+(8 if k==2 else 0),k==3] for a,b,p,k in E if a!=b or plen(p)>2]
+E=[[a,b,p,plen(p)+{2:8,4:600}.get(k,0),k==3] for a,b,p,k in E if a!=b or plen(p)>2]
 def scc(n,adj):
     idx=[0]*n;low=[0]*n;on=bytearray(n);st=[];comp=[-1]*n;c=0;t=1
     for s in range(n):
