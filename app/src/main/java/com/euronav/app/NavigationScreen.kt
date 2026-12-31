@@ -35,6 +35,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 @Composable
@@ -77,6 +78,7 @@ fun NavigationScreen(
                         telemetry, tiles.info != null, tiles.error, notice, navigator.guidance, navigator.target, place, colors,
                         Modifier,
                     )
+                    navigator.cameraDistance?.let { CameraWarning(it, telemetry) }
                     navigator.crossingDistance?.let { CrossingWarning(it) }
                     if (navigator.restNeed != RestNeed.NONE) {
                         RestNotice(telemetry, navigator.restNeed, navigator.route, navigator.restDistance)
@@ -105,9 +107,8 @@ fun NavigationScreen(
             }
 
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
-                val limit = telemetry.speedLimitKmh.roundToInt()
-                if (connected && limit > 0) {
-                    SpeedLimit(limit)
+                if (connected) {
+                    SpeedRow(telemetry, colors, Modifier.align(Alignment.End))
                     Spacer(Modifier.height(10.dp))
                 }
                 BottomBar(telemetry, connected, colors)
@@ -162,6 +163,34 @@ private fun TopCard(
         }
         if (mapError != null) {
             Text(mapError, color = Color(0xFFFFC53D), fontSize = 12.sp)
+        }
+    }
+}
+
+/** Sebességmérő kamera 600 méteren belül; gyorshajtáskor pirosra vált. */
+@Composable
+private fun CameraWarning(distance: Double, telemetry: Telemetry) {
+    val shape = RoundedCornerShape(18.dp)
+    val tooFast = isSpeeding(telemetry)
+    val ink = if (tooFast) Color.White else Color(0xFF14181F)
+    Row(
+        modifier = Modifier
+            .shadow(8.dp, shape)
+            .background(if (tooFast) Color(0xFFB3261E) else Color(0xFFFFB020), shape)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Canvas(Modifier.size(44.dp)) { speedCamera(center, size.minDimension * 0.48f) }
+        Column {
+            Text("Sebességmérő kamera van előtted", color = ink, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold)
+            val limit = telemetry.speedLimitKmh.roundToInt()
+            Text(
+                formatDistance(distance) + (if (tooFast) " · Lassíts $limit km/h-ra!" else ""),
+                color = ink,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold,
+            )
         }
     }
 }
@@ -236,16 +265,35 @@ private fun RoundButton(symbol: String, label: String, colors: Palette, onClick:
     }
 }
 
+/** Az alsó sáv fölött, jobb oldalon: korlátozás és sebesség; gyorshajtáskor piros. */
 @Composable
-private fun SpeedLimit(limit: Int) {
-    Box(
-        modifier = Modifier
-            .padding(start = 8.dp)
-            .size(56.dp)
-            .background(Color.White, CircleShape)
-            .border(6.dp, Color(0xFFD92D27), CircleShape),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text("$limit", color = Color(0xFF111A2E), fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
+private fun SpeedRow(telemetry: Telemetry, colors: Palette, modifier: Modifier) {
+    val limit = telemetry.speedLimitKmh.roundToInt()
+    val speed = abs(telemetry.speedKmh).roundToInt()
+    val shape = RoundedCornerShape(18.dp)
+    val tooFast = isSpeeding(telemetry)
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (limit > 0) {
+            Box(
+                modifier = Modifier
+                    .size(56.dp)
+                    .background(Color.White, CircleShape)
+                    .border(6.dp, Color(0xFFD92D27), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("$limit", color = Color(0xFF111A2E), fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
+            }
+        }
+        Column(
+            modifier = Modifier
+                .size(width = 72.dp, height = 56.dp)
+                .shadow(6.dp, shape)
+                .background(if (tooFast) Color(0xFFB3261E) else colors.card, shape),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Text("$speed", color = if (tooFast) Color.White else colors.ink, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold)
+            Text("km/h", color = if (tooFast) Color.White else colors.sub, fontSize = 11.sp)
+        }
     }
 }

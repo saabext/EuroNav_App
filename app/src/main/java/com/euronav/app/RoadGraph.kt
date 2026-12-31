@@ -198,10 +198,17 @@ class RoadGraph private constructor(
     }
 
     /**
-     * A menetirány szerint előttünk lévő legközelebbi átjáró távolsága bármelyik ágon, ha nincs útvonal.
+     * A menetirány szerint előttünk lévő legközelebbi [kind] jelzés távolsága bármelyik ágon, ha nincs útvonal.
      */
-    fun nextCrossing(signs: RoadSigns, x: Double, z: Double, heading: Double, limit: Double = CROSSING_WARNING_DISTANCE): Double? {
-        val crossings = signs.near(x, z, limit + 50).filter { it.kind == SignKind.LEVEL_CROSSING }
+    fun nextSign(
+        signs: RoadSigns,
+        kind: SignKind,
+        x: Double,
+        z: Double,
+        heading: Double,
+        limit: Double = SIGN_WARNING_DISTANCE,
+    ): Double? {
+        val crossings = signs.near(x, z, limit + 50).filter { it.kind == kind }
         if (crossings.isEmpty()) return null
         val start = starts(x, z, heading, SNAP_NEAR, false).minByOrNull { hypot(it.x - x, it.z - z) } ?: return null
         var best = Double.MAX_VALUE
@@ -213,7 +220,7 @@ class RoadGraph private constructor(
                 val bx = px(e, i + 1)
                 val bz = pz(e, i + 1)
                 for (c in crossings) {
-                    positionOnSegment(ax, az, bx, bz, c.x, c.z)?.let { best = min(best, travelled + it) }
+                    positionOnSegment(ax, az, bx, bz, c)?.let { best = min(best, travelled + it) }
                 }
                 travelled += hypot(bx - ax, bz - az)
                 ax = bx

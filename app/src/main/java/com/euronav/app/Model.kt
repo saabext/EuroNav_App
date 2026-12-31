@@ -30,6 +30,9 @@ data class Telemetry(
     val paused: Boolean = false,
 )
 
+/** Kis tűréssel a korlátozás felett haladunk-e. */
+fun isSpeeding(t: Telemetry): Boolean = t.speedLimitKmh > 0 && t.speedKmh > t.speedLimitKmh + 2
+
 enum class ThemeMode(val label: String) { AUTO("Automatikus"), DAY("Nappali"), NIGHT("Éjszakai") }
 
 fun gameMinutes(label: String): Int? {

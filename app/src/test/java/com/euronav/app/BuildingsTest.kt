@@ -35,12 +35,13 @@ class BuildingsTest {
         val bytes = ByteArrayOutputStream()
         DataOutputStream(bytes).run {
             writeBytes("ENRS")
-            writeInt(1)
-            writeInt(4)
-            for (kind in 1..4) { writeByte(kind); writeInt(-kind * 10); writeInt(kind * 100_000) }
+            writeInt(2)
+            writeInt(5)
+            for (kind in 1..5) { writeByte(kind); writeInt(-kind * 10); writeInt(kind * 100_000); writeShort(if (kind == 5) 90 else -1) }
         }
         val signs = RoadSigns.read(ByteArrayInputStream(bytes.toByteArray()))
         assertEquals(SignKind.entries, signs.all.map { it.kind })
+        assertEquals(listOf(null, null, null, null, Math.PI / 2), signs.all.map { it.heading })
         assertEquals(listOf(SignKind.PARKING), signs.near(0.0, 30_000.0, 100.0).map { it.kind })
     }
 }

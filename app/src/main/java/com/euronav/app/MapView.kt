@@ -48,7 +48,7 @@ private const val MAX_TILES = 100
 /** Eddig a nézetig (méter/dp) látszanak az ikonok; a gyors haladás tág nézete 4 méter/dp. */
 private fun visibleUntil(kind: SignKind): Double = when (kind) {
     SignKind.TRAFFIC_LIGHT -> 2.0
-    SignKind.LEVEL_CROSSING, SignKind.PARKING -> 4.5
+    SignKind.LEVEL_CROSSING, SignKind.PARKING, SignKind.SPEED_CAMERA -> 4.5
     SignKind.REST_AREA -> WIDEST_ZOOM
 }
 
@@ -256,6 +256,7 @@ fun MapView(
                         SignKind.LEVEL_CROSSING -> levelCrossing(at, 13f * size)
                         SignKind.PARKING -> parking(at, size, fuel = false)
                         SignKind.REST_AREA -> parking(at, size, fuel = true)
+                        SignKind.SPEED_CAMERA -> speedCamera(at, 13f * size)
                     }
                 }
 
@@ -364,6 +365,20 @@ private fun DrawScope.trafficLight(center: Offset, density: Float) {
     drawRoundRect(Color.White, corner, Size(width, height), rounding, Stroke(1.5f * density))
     val lamps = listOf(Color(0xFFFF4D42), Color(0xFFFFC53D), Color(0xFF3DDC84))
     lamps.forEachIndexed { i, color -> drawCircle(color, 3.4f * density, Offset(center.x, center.y + (i - 1) * 9f * density)) }
+}
+
+/** Fehér korongon fényképezőgép, piros szegéllyel. */
+fun DrawScope.speedCamera(center: Offset, radius: Float) {
+    val ink = Color(0xFF14181F)
+    drawCircle(Color.White, radius, center)
+    drawCircle(Color(0xFFD92D27), radius * 0.9f, center, style = Stroke(radius * 0.2f))
+    val body = Size(radius * 1.1f, radius * 0.7f)
+    val corner = Offset(center.x - body.width / 2, center.y - body.height * 0.4f)
+    drawRoundRect(ink, Offset(center.x - radius * 0.22f, corner.y - radius * 0.17f), Size(radius * 0.44f, radius * 0.3f))
+    drawRoundRect(ink, corner, body, CornerRadius(radius * 0.12f))
+    val lens = Offset(center.x, corner.y + body.height * 0.52f)
+    drawCircle(Color.White, radius * 0.24f, lens)
+    drawCircle(ink, radius * 0.13f, lens)
 }
 
 /** Kék P tábla; pihenőhelynél mellette benzinkút. */

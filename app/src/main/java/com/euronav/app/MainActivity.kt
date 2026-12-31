@@ -122,6 +122,16 @@ private fun App() {
     LaunchedEffect(host) { details.load(host) }
     LaunchedEffect(host) { navigator.loadSigns(host) }
 
+    // Kameránként egyszer szól; ha a közelében is gyorsan hajtunk, még egyszer.
+    val camera = navigator.cameraDistance.takeIf { link == Link.LIVE }
+    LaunchedEffect(camera != null) {
+        if (camera != null && telemetry.speedKmh > 5) cameraAlarm()
+    }
+    val cameraDanger = camera != null && camera < 250 && isSpeeding(telemetry)
+    LaunchedEffect(cameraDanger) {
+        if (cameraDanger) cameraAlarm()
+    }
+
     LaunchedEffect(navigator.restNeed) {
         if (navigator.restNeed != RestNeed.NONE) beep()
     }
@@ -187,6 +197,25 @@ private fun App() {
                 },
             )
         }
+    }
+}
+
+/** Feltűnő, váltakozó hangú riasztás: más, mint a többi jelzés csippanása. */
+private suspend fun cameraAlarm() {
+    try {
+        val tone = ToneGenerator(AudioManager.STREAM_MUSIC, 100)
+        try {
+            repeat(4) {
+                tone.startTone(ToneGenerator.TONE_DTMF_D, 140)
+                delay(150)
+                tone.startTone(ToneGenerator.TONE_DTMF_1, 140)
+                delay(150)
+            }
+        } finally {
+            tone.release()
+        }
+    } catch (e: RuntimeException) {
+        // Foglalt hangeszköz: marad a képernyős figyelmeztetés.
     }
 }
 

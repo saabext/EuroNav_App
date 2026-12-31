@@ -122,16 +122,17 @@ class RouteTest {
     fun crossingIsReportedOnlyAheadAndOnTheRoad() {
         val g = graph()
         val route = g.route(100.0, 0.0, east, 1000.0, 0.0)!!
+        val crossing = SignKind.LEVEL_CROSSING
         fun signs(x: Double, z: Double) = RoadSigns(listOf(RoadSign(SignKind.LEVEL_CROSSING, x, z)))
         // Az útvonalon 700 méterre van az átjáró: 100 méter megtétele után szól először.
-        assertEquals(null, route.nextCrossing(signs(800.0, 5.0), 0, 0.0))
-        assertEquals(500.0, route.nextCrossing(signs(800.0, 5.0), 0, 200.0)!!, 0.1)
-        assertEquals(null, route.nextCrossing(signs(800.0, 5.0), 1, 720.0))
-        assertEquals(null, route.nextCrossing(signs(800.0, 60.0), 0, 200.0))
+        assertEquals(null, route.nextSign(signs(800.0, 5.0), crossing, 0, 0.0))
+        assertEquals(500.0, route.nextSign(signs(800.0, 5.0), crossing, 0, 200.0)!!, 0.1)
+        assertEquals(null, route.nextSign(signs(800.0, 5.0), crossing, 1, 720.0))
+        assertEquals(null, route.nextSign(signs(800.0, 60.0), crossing, 0, 200.0))
         // Útvonal nélkül, a hálózaton előre nézve ugyanez.
-        assertEquals(500.0, g.nextCrossing(signs(800.0, 5.0), 300.0, 2.0, east)!!, 0.1)
-        assertEquals(null, g.nextCrossing(signs(200.0, 5.0), 300.0, 2.0, east))
-        assertEquals(null, g.nextCrossing(signs(800.0, 5.0), 300.0, 2.0, -east))
+        assertEquals(500.0, g.nextSign(signs(800.0, 5.0), crossing, 300.0, 2.0, east)!!, 0.1)
+        assertEquals(null, g.nextSign(signs(200.0, 5.0), crossing, 300.0, 2.0, east))
+        assertEquals(null, g.nextSign(signs(800.0, 5.0), crossing, 300.0, 2.0, -east))
     }
 
     @Test
@@ -152,5 +153,19 @@ class RouteTest {
         assertEquals(via.size - 1, via.ferry.size)
         assertEquals(via.vertices.size, via.vertexPoints.size)
         via.vertices.indices.drop(1).forEach { assertTrue(via.vertexPoints[it] >= via.vertexPoints[it - 1]) }
+    }
+
+    @Test
+    fun cameraAppliesOnlyToItsDirection() {
+        val g = graph()
+        val route = g.route(100.0, 0.0, east, 1000.0, 0.0)!!
+        fun camera(heading: Double?) = RoadSigns(listOf(RoadSign(SignKind.SPEED_CAMERA, 500.0, 8.0, heading)))
+        val kind = SignKind.SPEED_CAMERA
+        assertEquals(400.0, route.nextSign(camera(east), kind, 0, 0.0)!!, 0.1)
+        assertEquals(400.0, route.nextSign(camera(null), kind, 0, 0.0)!!, 0.1)
+        assertEquals(null, route.nextSign(camera(-east), kind, 0, 0.0))
+        assertEquals(400.0, g.nextSign(camera(east), kind, 100.0, 0.0, east)!!, 0.1)
+        assertEquals(null, g.nextSign(camera(-east), kind, 100.0, 0.0, east))
+        assertEquals(null, route.nextSign(camera(east), SignKind.LEVEL_CROSSING, 0, 0.0))
     }
 }

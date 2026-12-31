@@ -29,7 +29,7 @@ namespace EuroNavExport
             try
             {
                 Console.OutputEncoding = Encoding.UTF8;
-                // Alapból a jelzőlámpákat írja ki; az úthálózathoz: --utak, az épületekhez: --epuletek
+                // Alapból a sebességmérő kamerákat írja ki; az úthálózathoz: --utak, épületek: --epuletek, lámpák: --lampak
                 var gameDir = args.FirstOrDefault(a => !a.StartsWith("--")) ?? PickGameDir();
                 if (gameDir == null) return Finish("Nem lett mappa kiválasztva.", 1);
                 if (!File.Exists(Path.Combine(gameDir, "base_map.scs")) && !File.Exists(Path.Combine(gameDir, "base.scs")))
@@ -49,9 +49,11 @@ namespace EuroNavExport
                     return Finish($"KÉSZ: {summary}\nFájl: {output}", 0);
                 }
                 UberFileSystem.Instance.AddSourceDirectory(gameDir);
-                var buildings = args.Contains("--epuletek");
-                var target = Path.Combine(folder, buildings ? "Buildings.json.gz" : "Signals.json.gz");
-                var result = buildings ? Buildings.Write(target) : Buildings.WriteSignals(target);
+                string name, result;
+                if (args.Contains("--epuletek")) result = Buildings.Write(Path.Combine(folder, name = "Buildings.json.gz"));
+                else if (args.Contains("--lampak")) result = Buildings.WriteSignals(Path.Combine(folder, name = "Signals.json.gz"));
+                else result = Buildings.WriteCameras(Path.Combine(folder, name = "Cameras.json.gz"));
+                var target = Path.Combine(folder, name);
                 return Finish($"KÉSZ: {result}\nFájl: {target}", 0);
             }
             catch (Exception ex)
@@ -313,6 +315,9 @@ namespace EuroNavExport
         public readonly List<Curve> Curves = new List<Curve>();
         public readonly List<Semaphore> Semaphores = new List<Semaphore>();
 
+        public sealed class Trigger { public uint Id, Flags; public ulong Action; public double[] Pos; }
+        public readonly List<Trigger> Triggers = new List<Trigger>();
+
         public static PrefabDef Read(string path)
         {
             var file = UberFileSystem.Instance.GetFile(path) ?? throw new FileNotFoundException(path);
@@ -375,6 +380,19 @@ namespace EuroNavExport
                     Type = BitConverter.ToUInt32(data, o + 28),
                     Id = BitConverter.ToUInt32(data, o + 32),
                     Profile = BitConverter.ToUInt64(data, o + 56),
+                });
+            }
+
+            int triggerCount = I(data, 36), triggerOffset = I(data, old ? 80 : 84);
+            for (var i = 0; i < triggerCount; i++)
+            {
+                var o = triggerOffset + i * 48;
+                def.Triggers.Add(new Trigger
+                {
+                    Id = BitConverter.ToUInt32(data, o),
+                    Action = BitConverter.ToUInt64(data, o + 4),
+                    Flags = BitConverter.ToUInt32(data, o + 24),
+                    Pos = F(data, o + 28, 3),
                 });
             }
 

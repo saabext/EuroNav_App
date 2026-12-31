@@ -107,13 +107,13 @@ for c in json.load(open('Overlays.json',encoding='utf-8-sig')):
     COMP.append((c['Name'],p,goal[:255]))
 gap.sort(); print('telephelyek',dict(how),'távolság medián',round(gap[len(gap)//2]),'p95',round(gap[int(len(gap)*.95)]),'max',round(gap[-1]))
 keep_v|={v for _,_,g in COMP for v in g}
-# pihenők (signs2.bin): a parkolóhoz legközelebbi, a fő hálózatban lévő csúcsok; innen tovább is lehet menni
+# pihenők (signs3.bin): a parkolóhoz legközelebbi, a fő hálózatban lévő csúcsok; innen tovább is lehet menni
 hasout={e[0] for e in E}; mgrid=collections.defaultdict(list)
 for v in hasin&hasout:
     if comp[v]==main: mgrid[(int(V[v][0]//100),int(V[v][1]//100))].append(v)
-_b=gzip.open('signs2.bin').read(); STOPS=[]; far=[]
+_b=gzip.open('signs3.bin').read(); STOPS=[]; far=[]
 for i in range(struct.unpack('>i',_b[8:12])[0]):
-    k,sx,sz=struct.unpack_from('>Bii',_b,12+9*i)
+    k,sx,sz=struct.unpack_from('>Bii',_b,12+11*i)
     if k not in (3,4): continue
     p=(sx/10,sz/10); gx,gz=int(p[0]//100),int(p[1]//100)
     c=sorted((math.dist(V[v],p),v) for a in (-2,-1,0,1,2) for b in (-2,-1,0,1,2) for v in mgrid.get((gx+a,gz+b),()))

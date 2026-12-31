@@ -32,7 +32,7 @@ class Navigator(context: Context, private val scope: CoroutineScope) {
     /** Az úthálózat; a térkép közeli nézete is ebből rajzol. */
     var graph by mutableStateOf<RoadGraph?>(null)
         private set
-    private val signsFile = BridgeFile(context, "signs2.bin")
+    private val signsFile = BridgeFile(context, "signs3.bin")
 
     /** Jelzőlámpák, vasúti átjárók, parkolók és pihenőhelyek. */
     var signs by mutableStateOf<RoadSigns?>(null)
@@ -40,6 +40,10 @@ class Navigator(context: Context, private val scope: CoroutineScope) {
 
     /** Távolság a következő vasúti átjáróig, ha 600 méteren belül van. */
     var crossingDistance by mutableStateOf<Double?>(null)
+        private set
+
+    /** Távolság a következő, a mi irányunkat figyelő sebességmérő kameráig. */
+    var cameraDistance by mutableStateOf<Double?>(null)
         private set
     private var along = 0.0
     private var frame = 0
@@ -115,17 +119,20 @@ class Navigator(context: Context, private val scope: CoroutineScope) {
         }
     }
 
-    private fun updateCrossing(network: RoadGraph, telemetry: Telemetry) {
+    private fun updateSigns(network: RoadGraph, telemetry: Telemetry) {
         val known = signs ?: return
         // Másodpercenként négyszer bőven elég.
         if (frame++ % 5 != 0) return
         val current = route
-        crossingDistance = when {
-            current == null -> network.nextCrossing(known, telemetry.x, telemetry.z, telemetry.heading)
-            // Letértünk az útvonalról: az új terv elkészültéig a valódi utat nézzük.
-            offFrames > 0 -> network.nextCrossing(known, telemetry.x, telemetry.z, telemetry.heading)
-            else -> current.nextCrossing(known, segment, along)
-        }
+        fun next(kind: SignKind): Double? =
+            if (current == null || offFrames > 0) {
+                // Nincs útvonal, vagy letértünk róla: a valódi utat nézzük magunk előtt.
+                network.nextSign(known, kind, telemetry.x, telemetry.z, telemetry.heading)
+            } else {
+                current.nextSign(known, kind, segment, along)
+            }
+        crossingDistance = next(SignKind.LEVEL_CROSSING)
+        cameraDistance = next(SignKind.SPEED_CAMERA)
     }
 
     private fun clear() {
@@ -150,7 +157,7 @@ class Navigator(context: Context, private val scope: CoroutineScope) {
     fun update(telemetry: Telemetry, cities: List<City>) {
         val network = graph ?: return
         updateRoute(network, telemetry, cities)
-        updateCrossing(network, telemetry)
+        updateSigns(network, telemetry)
     }
 
     private fun updateRoute(network: RoadGraph, telemetry: Telemetry, cities: List<City>) {

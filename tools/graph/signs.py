@@ -1,4 +1,4 @@
-"""signs2.bin: jelzőlámpás kereszteződések (1), vasúti átjárók (2), parkolók (3) és pihenőhelyek tankolással (4). Gzip, big-endian: 'ENRS', verzió, darab; fajta (uint8), x, z (int32, 0,1 m)."""
+"""signs3.bin: jelzőlámpás kereszteződések (1), vasúti átjárók (2), parkolók (3) és pihenőhelyek tankolással (4), sebességmérő kamerák (5). Gzip, big-endian: 'ENRS', verzió, darab; fajta (uint8), x, z (int32, 0,1 m), irány (int16, fok, -1: mindkettő)."""
 exec(open('geo.py').read())
 import os,re,struct,pickle,sys
 RAIL=re.compile(r'level_cross|_x_rail|rail\d?_x_r|_rail(_\d.*|_mirrored|_\dm_offset)?\.ppd$')
@@ -81,5 +81,6 @@ for p in group(park,60):
     f=any(math.dist(p,q)<170 for q in fuel); rest+=f; out.append((4 if f else 3,p))
 print('parkolóhely',len(pos('Parking')),'elérhető',len(park),'pihenőhely',rest)
 c=collections.Counter(k for k,_ in out); print(dict(c))
-raw=b'ENRS'+struct.pack('>ii',1,len(out))+b''.join(struct.pack('>Bii',k,round(p[0]*10),round(p[1]*10)) for k,p in out)
-with gzip.open('signs2.bin','wb') as f: f.write(raw)
+CAM=[]
+raw=b'ENRS'+struct.pack('>ii',2,len(out)+len(CAM))+b''.join(struct.pack('>Biih',k,round(p[0]*10),round(p[1]*10),h) for k,p,h in [(k,p,-1) for k,p in out]+CAM)
+with gzip.open('signs3.bin','wb') as f: f.write(raw)

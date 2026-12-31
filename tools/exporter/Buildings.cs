@@ -187,6 +187,82 @@ namespace EuroNavExport
             return $"{written} épület jellegű modell, {rows.Count} épületsor, {failures.Count} olvasási hiba {sectors} térképrészletből";
         }
 
+        private static readonly Regex Camera = new Regex(@"speed_?cam|spd_?cam|cam_?spe|cam_?spd|speed_?trap|radar|photo|fine", RegexOptions.IgnoreCase);
+
+        /// <summary>
+        /// Sebességmérő kamerák minden lehetséges formában: táblák, akasztók, eseményindítók, modellek
+        /// és a kereszteződés-minták eseménypontjai.
+        /// </summary>
+        public static string WriteCameras(string path)
+        {
+            var nodes = new Dictionary<ulong, double[]>();
+            var things = new List<SectorReader.Thing>();
+            var placed = new List<SectorReader.Placed>();
+            int sectors = 0, failed = 0;
+            var models = ReadModels();
+            var wanted = new HashSet<ulong>(models.Where(m => Camera.IsMatch(m.Value.Path)).Select(m => m.Key));
+            foreach (var file in SectorFiles())
+            {
+                var data = UberFileSystem.Instance.GetFile(file)?.Entry.Read();
+                if (data == null || data.Length < 20) continue;
+                var reader = new SectorReader(data);
+                reader.Read();
+                if (reader.Error != null) failed++;
+                things.AddRange(reader.Things);
+                var cameras = reader.Models.Where(m => wanted.Contains(m.Token)).ToList();
+                placed.AddRange(cameras);
+                var needed = new HashSet<ulong>(reader.Things.SelectMany(t => t.Nodes).Concat(cameras.Select(m => m.Node)));
+                foreach (var n in reader.Nodes) if (needed.Contains(n.Key)) nodes[n.Key] = n.Value;
+                if (++sectors % 500 == 0) Console.WriteLine($"{sectors} térképrészlet kész");
+            }
+
+            var triggers = new Dictionary<string, object>();
+            foreach (var pair in PrefabFiles())
+            {
+                try
+                {
+                    var def = PrefabDef.Read(PathHelper.EnsureLocalPath(pair.Value));
+                    if (def.Triggers.Count > 0)
+                        triggers[pair.Key.ToString("x")] = def.Triggers.Select(t => new { a = ScsToken.TokenToString(t.Action & long.MaxValue), p = t.Pos, id = t.Id, f = t.Flags });
+                }
+                catch (Exception) { /* a hiányzó mintákat az utaknál már jeleztük */ }
+            }
+
+            // Definíciók: a táblák modelljei és minden, ami kamerára utal.
+            var definitions = WorldFiles("trigger");
+            foreach (var pair in WorldFiles("hookup")) definitions[pair.Key] = pair.Value;
+            foreach (var pair in WorldFiles("sign")) definitions[pair.Key] = pair.Value;
+            foreach (var folder in new[] { "def", "def/world" })
+            {
+                foreach (var name in UberFileSystem.Instance.GetDirectory(folder)?.GetFiles() ?? new List<string>())
+                {
+                    if (definitions.ContainsKey(name) || !(name.EndsWith(".sii") || name.EndsWith(".sui"))) continue;
+                    var data = UberFileSystem.Instance.GetFile($"{folder}/{name}")?.Entry.Read();
+                    if (data == null || data.Length > 4_000_000) continue;
+                    var text = Encoding.UTF8.GetString(data);
+                    if (Regex.IsMatch(text, @"speed_?cam|spd_?cam|cam_?speed", RegexOptions.IgnoreCase)) definitions[name] = text;
+                }
+            }
+
+            double[] At(ulong node) => nodes.TryGetValue(node, out var n) ? n.Select(v => Math.Round(v, 3)).ToArray() : null;
+            using (var file = File.Create(path))
+            using (var zip = new GZipStream(file, CompressionLevel.Optimal))
+            using (var text = new StreamWriter(zip, new UTF8Encoding(false)))
+            {
+                new JsonSerializer().Serialize(text, new
+                {
+                    format = 1,
+                    // [fajta, nevek, jelzők, sugár, [[x, y, z, qw, qx, qy, qz], ...]]
+                    things = things.Select(t => new object[] { t.Kind, t.Names, t.Flags, t.Radius, t.Nodes.Select(At).Where(p => p != null) }),
+                    models = placed.Select(m => new object[] { models[m.Token].Path, At(m.Node) }),
+                    prefabTriggers = triggers,
+                    definitions,
+                });
+            }
+            return $"{things.Count(t => t.Kind == "sign")} tábla, {things.Count(t => t.Kind == "trigger")} eseményindító, " +
+                   $"{things.Count(t => t.Kind == "hookup")} akasztó, {placed.Count} kameramodell, {failed} olvasási hiba {sectors} térképrészletből";
+        }
+
         /// <summary>Minden kereszteződés jelzői és lámpakészlete, a készletek leírása és a forgalmi területek.</summary>
         public static string WriteSignals(string path)
         {
@@ -352,6 +428,11 @@ namespace EuroNavExport
 
         public sealed class Area { public uint Flags; public ulong Rule; public ulong[] Nodes; }
 
+        /// <summary>Tábla, akasztó (hookup) vagy eseményindító: azonosítók és csomópontok.</summary>
+        public sealed class Thing { public string Kind; public string[] Names; public ulong[] Nodes; public uint Flags; public float Radius; }
+
+        public readonly List<Thing> Things = new List<Thing>();
+
         public sealed class Row { public ulong Scheme, Start, End; public float Length, Stretch; public uint Seed, Flags; }
 
         public readonly List<Placed> Models = new List<Placed>();
@@ -508,22 +589,29 @@ namespace EuroNavExport
                 case 22: Skip(28); Array32(8); break;
                 case 23: Array32(8); Skip(8); break;
                 case 34: // eseményindító
+                {
                     Array32(8);
-                    n = Array32(8);
+                    n = Count(8);
+                    var trigger = new Thing { Kind = "trigger", Nodes = new ulong[n], Flags = flags };
+                    for (var i = 0; i < n; i++) trigger.Nodes[i] = U64();
+                    var names = new List<string>();
                     for (var actions = Count(12); actions > 0; actions--)
                     {
-                        Skip(8);
+                        names.Add(ScsToken.TokenToString(U64() & long.MaxValue));
                         var own = (int) U32();
                         if (own < 0) continue;
                         Skip(own * 4);
-                        Strings();
+                        for (var k = Count(8); k > 0; k--) names.Add("=" + ReadText());
                         Array32(8);
                         Skip(8);
                     }
-                    if (n == 1) Skip(4);
+                    if (n == 1) trigger.Radius = F();
+                    trigger.Names = names.ToArray();
+                    Things.Add(trigger);
                     break;
+                }
                 case 35: Skip(16); Array32(8); break;
-                case 36: Sign(); break;
+                case 36: Sign(flags); break;
                 case 37: Skip(24); break;
                 case 38: // forgalmi terület
                 {
@@ -567,7 +655,7 @@ namespace EuroNavExport
                         Skip(8);
                     }
                     break;
-                case 47: Text(); Skip(8); break;
+                case 47: Things.Add(new Thing { Kind = "hookup", Names = new[] { ReadText() }, Nodes = new[] { U64() }, Flags = flags }); break;
                 case 48: Skip(16); Array32(8); break;
                 case 49: Skip(8); Array32(8); for (n = 0; n < 2; n++) { Text(); Skip(4); } break;
                 default: throw new InvalidDataException("ismeretlen elemtípus");
@@ -584,9 +672,23 @@ namespace EuroNavExport
 
         private void Strings() { for (var n = Count(8); n > 0; n--) Text(); }
 
-        private void Sign()
+        private string ReadText()
         {
-            Skip(32);
+            var length = Text();
+            return Encoding.UTF8.GetString(_d, _o - length, length);
+        }
+
+        private void Sign(uint itemFlags)
+        {
+            var token = U64();
+            Things.Add(new Thing
+            {
+                Kind = "sign",
+                Names = new[] { ScsToken.TokenToString(token & long.MaxValue) },
+                Nodes = new[] { U64() },
+                Flags = itemFlags,
+            });
+            Skip(16);
             Skip(U8() * 24);
             if (Text() == 0) return;
             for (var n = Count(9); n > 0; n--)
