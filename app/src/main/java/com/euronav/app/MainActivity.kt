@@ -4,6 +4,7 @@ import android.content.Context
 import android.media.AudioManager
 import android.media.ToneGenerator
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -11,6 +12,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
@@ -50,6 +52,10 @@ private fun App() {
         mutableStateOf(ThemeMode.entries.firstOrNull { it.name == prefs.getString("mode", null) } ?: ThemeMode.AUTO)
     }
     var unitsPerDp by remember { mutableStateOf(1.0) }
+    var speedZoom by remember { mutableStateOf(prefs.getBoolean("speedZoom", true)) }
+    // Kézi nagyítás után a sebességfüggő szünetel, amíg a ➤ gombbal vissza nem kapcsolják.
+    var manualZoom by remember { mutableStateOf(false) }
+    val lastFrameAt = remember { longArrayOf(0L) }
     var freeView by remember { mutableStateOf<FreeView?>(null) }
     var telemetry by remember { mutableStateOf(Telemetry()) }
     var link by remember { mutableStateOf(Link.DISCONNECTED) }
@@ -65,6 +71,12 @@ private fun App() {
         BridgeClient(
             onFrame = {
                 telemetry = it
+                val now = SystemClock.elapsedRealtime()
+                val seconds = (now - lastFrameAt[0]) / 1000.0
+                lastFrameAt[0] = now
+                if (speedZoom && !manualZoom && freeView == null) {
+                    unitsPerDp = approachZoom(unitsPerDp, zoomForSpeed(it.speedKmh), seconds)
+                }
                 navigator.update(it, tiles.cities)
             },
             onLink = { link = it },
@@ -119,19 +131,37 @@ private fun App() {
             navigator = navigator,
             night = night,
             unitsPerDp = unitsPerDp,
-            onZoomIn = { unitsPerDp = (unitsPerDp / 1.4).coerceAtLeast(0.25) },
-            onZoomOut = { unitsPerDp = (unitsPerDp * 1.4).coerceAtMost(8.0) },
+            onZoomIn = {
+                manualZoom = true
+                unitsPerDp = (unitsPerDp / 1.4).coerceAtLeast(CLOSEST_ZOOM)
+            },
+            onZoomOut = {
+                manualZoom = true
+                unitsPerDp = (unitsPerDp * 1.4).coerceAtMost(WIDEST_ZOOM)
+            },
             onSettings = { showSettings = true },
             freeView = freeView,
             onFreeView = { freeView = it },
-            onZoomBy = { factor -> unitsPerDp = (unitsPerDp / factor).coerceIn(0.25, 8.0) },
+            onZoomBy = { factor ->
+                manualZoom = true
+                unitsPerDp = (unitsPerDp / factor).coerceIn(CLOSEST_ZOOM, WIDEST_ZOOM)
+            },
+            canFollow = freeView != null || (speedZoom && manualZoom),
+            onFollow = {
+                freeView = null
+                manualZoom = false
+            },
         )
         if (showSettings) {
             SettingsDialog(
                 host = host,
                 mode = mode,
+                speedZoom = speedZoom,
                 onDismiss = { showSettings = false },
-                onSave = { newHost, newMode ->
+                onSave = { newHost, newMode, newSpeedZoom ->
+                    speedZoom = newSpeedZoom
+                    manualZoom = false
+                    prefs.edit().putBoolean("speedZoom", newSpeedZoom).apply()
                     if (newHost != host) {
                         knownNetworks = emptySet()
                         prefs.edit().remove("networks").apply()
@@ -165,11 +195,13 @@ private suspend fun beep() {
 private fun SettingsDialog(
     host: String,
     mode: ThemeMode,
+    speedZoom: Boolean,
     onDismiss: () -> Unit,
-    onSave: (String, ThemeMode) -> Unit,
+    onSave: (String, ThemeMode, Boolean) -> Unit,
 ) {
     var draftHost by remember { mutableStateOf(host) }
     var draftMode by remember { mutableStateOf(mode) }
+    var draftZoom by remember { mutableStateOf(speedZoom) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Beállítások") },
@@ -190,10 +222,17 @@ private fun SettingsDialog(
                         Text(option.label)
                     }
                 }
+                Row(
+                    modifier = Modifier.clickable { draftZoom = !draftZoom },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Checkbox(checked = draftZoom, onCheckedChange = { draftZoom = it })
+                    Text("Sebességfüggő nagyítás")
+                }
             }
         },
         confirmButton = {
-            TextButton(onClick = { onSave(cleanHost(draftHost), draftMode) }) { Text("Mentés") }
+            TextButton(onClick = { onSave(cleanHost(draftHost), draftMode, draftZoom) }) { Text("Mentés") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Mégse") } },
     )

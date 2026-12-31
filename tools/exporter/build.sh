@@ -14,7 +14,7 @@ A=/usr/lib/mono/4.7.2-api
 JSON=/usr/lib/cli/Newtonsoft.Json-5.0/Newtonsoft.Json.dll
 REFS=$(for r in mscorlib System System.Core System.Drawing System.Windows.Forms System.Xml System.Xml.Linq Microsoft.CSharp System.Data System.IO.Compression System.IO.Compression.FileSystem System.Net.Http; do echo -r:$A/$r.dll; done)
 dotnet "$CSC" -nologo -nostdlib -noconfig -langversion:7.3 -unsafe -platform:x64 -optimize -target:exe -out:"$OUT/EuroNavExport.exe" \
-  $REFS -r:$JSON -nowarn:0168,0169,0414,0649 "$HERE/Program.cs" $(find "$WORK/tsmap/TsMap" -name '*.cs' ! -path '*/Properties/*')
+  $REFS -r:$JSON -nowarn:0168,0169,0414,0649 "$HERE"/*.cs $(find "$WORK/tsmap/TsMap" -name '*.cs' ! -path '*/Properties/*')
 cp $JSON "$WORK/tsmap/libs/libdeflate.dll" "$OUT/"
 cp "$WORK/tsmap/LICENSE" "$OUT/LICENSE-ts-map.txt"
 rm -rf "$WORK"

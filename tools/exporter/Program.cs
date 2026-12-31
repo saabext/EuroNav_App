@@ -29,21 +29,28 @@ namespace EuroNavExport
             try
             {
                 Console.OutputEncoding = Encoding.UTF8;
-                var gameDir = args.Length > 0 ? args[0] : PickGameDir();
+                // Alapból az épületeket írja ki; az úthálózathoz: --utak
+                var gameDir = args.FirstOrDefault(a => !a.StartsWith("--")) ?? PickGameDir();
                 if (gameDir == null) return Finish("Nem lett mappa kiválasztva.", 1);
                 if (!File.Exists(Path.Combine(gameDir, "base_map.scs")) && !File.Exists(Path.Combine(gameDir, "base.scs")))
                     return Finish("Ebben a mappában nincsenek játékfájlok (base.scs): " + gameDir, 1);
 
                 Console.WriteLine("Játék mappa: " + gameDir);
                 Console.WriteLine("Beolvasás... ez néhány percig is eltarthat.");
-                var mapper = new TsMapper(gameDir, new List<Mod>());
-                mapper.Parse();
-                if (mapper.Roads.Count == 0) return Finish("Nem sikerült utakat beolvasni.", 1);
-
-                var output = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, OutputName);
-                var summary = Write(mapper, output);
-                Thread.Sleep(500); // a ts-map naplója külön szálon ír
-                return Finish($"KÉSZ: {summary}\nFájl: {output}", 0);
+                var folder = AppDomain.CurrentDomain.BaseDirectory;
+                if (args.Contains("--utak"))
+                {
+                    var mapper = new TsMapper(gameDir, new List<Mod>());
+                    mapper.Parse();
+                    if (mapper.Roads.Count == 0) return Finish("Nem sikerült utakat beolvasni.", 1);
+                    var output = Path.Combine(folder, OutputName);
+                    var summary = Write(mapper, output);
+                    Thread.Sleep(500); // a ts-map naplója külön szálon ír
+                    return Finish($"KÉSZ: {summary}\nFájl: {output}", 0);
+                }
+                UberFileSystem.Instance.AddSourceDirectory(gameDir);
+                var target = Path.Combine(folder, "Buildings.json.gz");
+                return Finish($"KÉSZ: {Buildings.Write(target)}\nFájl: {target}", 0);
             }
             catch (Exception ex)
             {

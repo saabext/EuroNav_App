@@ -50,6 +50,8 @@ fun NavigationScreen(
     freeView: FreeView?,
     onFreeView: (FreeView?) -> Unit,
     onZoomBy: (Float) -> Unit,
+    canFollow: Boolean,
+    onFollow: () -> Unit,
 ) {
     val colors = palette(night)
     val connected = link == Link.LIVE
@@ -75,8 +77,8 @@ fun NavigationScreen(
                 RoundButton("+", "Nagyítás", colors, onZoomIn)
                 RoundButton("−", "Kicsinyítés", colors, onZoomOut)
                 RoundButton("⚙", "Beállítások", colors, onSettings)
-                if (freeView != null) {
-                    RoundButton("➤", "Vissza a kamionhoz", colors) { onFreeView(null) }
+                if (canFollow) {
+                    RoundButton("➤", "Vissza a kamionhoz", colors, onFollow)
                 }
             }
 
