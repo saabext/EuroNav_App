@@ -36,7 +36,7 @@ import kotlin.math.sin
 
 private val Soft = Color(0xFFD5DCEC)
 private val LaneGood = Color(0xFF2B7BFF)
-private val LaneDim = Color(0x59FFFFFF)
+private val LaneDim = Color(0xFF7E8798)
 
 /** A következő irányváltás: nyíl, távolság, utasítás és alatta a sávok. */
 @Composable
@@ -92,7 +92,9 @@ private fun LaneStrip(lanes: List<Lane>) {
                     if (lane.arrows.isEmpty()) {
                         cross(color)
                     } else {
-                        for (action in lane.arrows) bentArrow(arrowAngle(action).toFloat(), color, 3.dp.toPx())
+                        for (action in lane.arrows) {
+                            bentArrow(arrowAngle(action).toFloat(), color, 3.dp.toPx(), shared = lane.arrows.size > 1)
+                        }
                     }
                 }
             }
@@ -132,8 +134,11 @@ private fun DrawScope.arrowHead(tip: Offset, dir: Offset, length: Float, color: 
     drawPath(head, color)
 }
 
-/** Alulról induló, majd a megadott irányba forduló nyíl. */
-private fun DrawScope.bentArrow(angle: Float, color: Color, width: Float) {
+/**
+ * Alulról induló, majd a megadott irányba forduló nyíl.
+ * @param shared több nyíl van egy sávban: a száruk középen közös
+ */
+private fun DrawScope.bentArrow(angle: Float, color: Color, width: Float, shared: Boolean = false) {
     val s = size.minDimension
     val stroke = Stroke(width, cap = StrokeCap.Round, join = StrokeJoin.Round)
     val head = width * 2.4f
@@ -151,8 +156,11 @@ private fun DrawScope.bentArrow(angle: Float, color: Color, width: Float) {
         return
     }
     val dir = direction(angle)
-    val bend = Offset(s * (0.5f - dir.x * 0.2f), s * if (angle == 0f) 0.5f else 0.48f)
-    val tip = if (angle == 0f) Offset(s * 0.5f, s * 0.08f) else bend + dir * (s * 0.52f)
+    val bend = Offset(
+        if (shared) s * 0.5f else s * (0.5f - dir.x * 0.2f),
+        s * if (angle == 0f) 0.5f else if (shared) 0.6f else 0.48f,
+    )
+    val tip = if (angle == 0f) Offset(s * 0.5f, s * 0.08f) else bend + dir * (s * if (shared) 0.46f else 0.52f)
     val end = tip - dir * head
     val path = Path().apply {
         moveTo(bend.x, s * 0.92f)
