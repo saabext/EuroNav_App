@@ -2,11 +2,14 @@ package com.euronav.app
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -19,21 +22,63 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import kotlin.math.ceil
+import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.hypot
 
 private const val TRUCK_Y = 0.68f
+private const val TILT_DEGREES = 40f
 
 /** Döntött, menetirányba forgó térkép a kamionnal. */
 @Composable
-fun MapView(telemetry: Telemetry, tiles: TileStore, night: Boolean, unitsPerDp: Double) {
+fun MapView(
+    telemetry: Telemetry,
+    tiles: TileStore,
+    night: Boolean,
+    unitsPerDp: Double,
+    freeView: FreeView?,
+    onFreeView: (FreeView) -> Unit,
+    onZoomBy: (Float) -> Unit,
+) {
     val colors = palette(night)
+    // A mozdulatfigyelő nem indul újra minden kerettel, ezért a friss értékeket így éri el.
+    val currentTelemetry by rememberUpdatedState(telemetry)
+    val currentView by rememberUpdatedState(freeView)
+    val currentScale by rememberUpdatedState(unitsPerDp)
     BoxWithConstraints(
-        modifier = Modifier.fillMaxSize().background(colors.land).clipToBounds(),
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colors.land)
+            .clipToBounds()
+            .pointerInput(Unit) {
+                // Egy mozdulaton belül több esemény is jöhet két rajzolás között, ezért helyben is követjük.
+                var last: FreeView? = null
+                var seen: FreeView? = null
+                detectTransformGestures { _, pan, zoom, rotation ->
+                    if (zoom != 1f) onZoomBy(zoom)
+                    if (pan.x == 0f && pan.y == 0f && rotation == 0f) return@detectTransformGestures
+                    val shown = currentView
+                    if (shown !== seen) {
+                        last = shown
+                        seen = shown
+                    }
+                    val start = last ?: currentTelemetry.let { FreeView(it.x, it.z, it.heading) }
+                    val tilt = cos(Math.toRadians(TILT_DEGREES.toDouble()))
+                    val next = start.moved(
+                        panX = pan.x.toDouble(),
+                        panY = pan.y / tilt,
+                        rotationDegrees = rotation.toDouble(),
+                        unitsPerPx = currentScale / density,
+                    )
+                    last = next
+                    onFreeView(next)
+                }
+            },
         contentAlignment = Alignment.Center,
     ) {
         val density = LocalDensity.current.density
@@ -48,7 +93,7 @@ fun MapView(telemetry: Telemetry, tiles: TileStore, night: Boolean, unitsPerDp: 
                 .requiredSize(canvasWidth, canvasHeight)
                 .graphicsLayer {
                     transformOrigin = TransformOrigin(0.5f, anchorFraction)
-                    rotationX = 40f
+                    rotationX = TILT_DEGREES
                     cameraDistance = screenHeightPx * 1.5f / 72f
                 },
         ) {
@@ -60,12 +105,15 @@ fun MapView(telemetry: Telemetry, tiles: TileStore, night: Boolean, unitsPerDp: 
                 val zoom = info.zoomFor(unitsPerPx)
                 val spanX = info.tileSpanX(zoom)
                 val spanY = info.tileSpanY(zoom)
+                val centerX = freeView?.x ?: telemetry.x
+                val centerZ = freeView?.z ?: telemetry.z
+                val bearing = freeView?.bearing ?: telemetry.heading
                 val radius = hypot(size.width / 2f, anchor.y) * unitsPerPx
                 val last = (1 shl zoom) - 1
-                val fromX = floor((telemetry.x - radius - info.x1) / spanX).toInt().coerceIn(0, last)
-                val toX = floor((telemetry.x + radius - info.x1) / spanX).toInt().coerceIn(0, last)
-                val fromY = floor((telemetry.z - radius - info.y1) / spanY).toInt().coerceIn(0, last)
-                val toY = floor((telemetry.z + radius - info.y1) / spanY).toInt().coerceIn(0, last)
+                val fromX = floor((centerX - radius - info.x1) / spanX).toInt().coerceIn(0, last)
+                val toX = floor((centerX + radius - info.x1) / spanX).toInt().coerceIn(0, last)
+                val fromY = floor((centerZ - radius - info.y1) / spanY).toInt().coerceIn(0, last)
+                val toY = floor((centerZ + radius - info.y1) / spanY).toInt().coerceIn(0, last)
                 val filter = if (night) {
                     ColorFilter.colorMatrix(ColorMatrix().apply { setToScale(0.45f, 0.48f, 0.6f, 1f) })
                 } else {
@@ -75,13 +123,13 @@ fun MapView(telemetry: Telemetry, tiles: TileStore, night: Boolean, unitsPerDp: 
                 val height = ceil(spanY / unitsPerPx).toInt() + 1
 
                 withTransform({
-                    rotate(-Math.toDegrees(telemetry.heading).toFloat(), anchor)
+                    rotate(-Math.toDegrees(bearing).toFloat(), anchor)
                 }) {
                     for (tx in fromX..toX) {
                         for (ty in fromY..toY) {
                             val image = tiles.get(zoom, tx, ty) ?: continue
-                            val left = anchor.x + (info.x1 + tx * spanX - telemetry.x) / unitsPerPx
-                            val top = anchor.y + (info.y1 + ty * spanY - telemetry.z) / unitsPerPx
+                            val left = anchor.x + (info.x1 + tx * spanX - centerX) / unitsPerPx
+                            val top = anchor.y + (info.y1 + ty * spanY - centerZ) / unitsPerPx
                             drawImage(
                                 image = image,
                                 dstOffset = IntOffset(floor(left).toInt(), floor(top).toInt()),
@@ -93,15 +141,25 @@ fun MapView(telemetry: Telemetry, tiles: TileStore, night: Boolean, unitsPerDp: 
                 }
 
                 val s = 14f * density
+                val truck = Offset(
+                    (anchor.x + (telemetry.x - centerX) / unitsPerPx).toFloat(),
+                    (anchor.y + (telemetry.z - centerZ) / unitsPerPx).toFloat(),
+                )
                 val arrow = Path().apply {
-                    moveTo(anchor.x, anchor.y - s * 1.4f)
-                    lineTo(anchor.x + s, anchor.y + s)
-                    lineTo(anchor.x, anchor.y + s * 0.4f)
-                    lineTo(anchor.x - s, anchor.y + s)
+                    moveTo(truck.x, truck.y - s * 1.4f)
+                    lineTo(truck.x + s, truck.y + s)
+                    lineTo(truck.x, truck.y + s * 0.4f)
+                    lineTo(truck.x - s, truck.y + s)
                     close()
                 }
-                drawPath(arrow, Color(0xFFF08A1D))
-                drawPath(arrow, Color.White, style = Stroke(width = 3f * density))
+                // A nyíl a térképpel együtt fordul, ezen belül a kamion saját irányába áll.
+                withTransform({
+                    rotate(-Math.toDegrees(bearing).toFloat(), anchor)
+                    rotate(Math.toDegrees(telemetry.heading).toFloat(), truck)
+                }) {
+                    drawPath(arrow, Color(0xFFF08A1D))
+                    drawPath(arrow, Color.White, style = Stroke(width = 3f * density))
+                }
             }
         }
     }

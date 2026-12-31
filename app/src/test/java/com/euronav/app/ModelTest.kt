@@ -30,4 +30,11 @@ class ModelTest {
         assertEquals(8, info.zoomFor(0.1))
         assertEquals(4, info.zoomFor(16.0))
     }
+
+    @Test
+    fun draggingRightMovesViewWest() {
+        val view = FreeView(0.0, 0.0, 0.0).moved(10.0, 0.0, 0.0, 2.0)
+        assertEquals(-20.0, view.x, 1e-9)
+        assertEquals(0.0, view.z, 1e-9)
+    }
 }

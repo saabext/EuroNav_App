@@ -41,10 +41,13 @@ fun NavigationScreen(
     onZoomIn: () -> Unit,
     onZoomOut: () -> Unit,
     onSettings: () -> Unit,
+    freeView: FreeView?,
+    onFreeView: (FreeView?) -> Unit,
+    onZoomBy: (Float) -> Unit,
 ) {
     val colors = palette(night)
     Box(Modifier.fillMaxSize()) {
-        MapView(telemetry, tiles, night, unitsPerDp)
+        MapView(telemetry, tiles, night, unitsPerDp, freeView, onFreeView, onZoomBy)
 
         Box(Modifier.fillMaxSize().safeDrawingPadding().padding(12.dp)) {
             TopCard(telemetry, connected, tiles.info != null, colors, Modifier.align(Alignment.TopCenter))
@@ -56,6 +59,9 @@ fun NavigationScreen(
                 RoundButton("+", "Nagyítás", colors, onZoomIn)
                 RoundButton("−", "Kicsinyítés", colors, onZoomOut)
                 RoundButton("⚙", "Beállítások", colors, onSettings)
+                if (freeView != null) {
+                    RoundButton("➤", "Vissza a kamionhoz", colors) { onFreeView(null) }
+                }
             }
 
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {

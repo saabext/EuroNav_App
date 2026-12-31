@@ -47,6 +47,7 @@ private fun App() {
         mutableStateOf(ThemeMode.entries.firstOrNull { it.name == prefs.getString("mode", null) } ?: ThemeMode.AUTO)
     }
     var unitsPerDp by remember { mutableStateOf(1.0) }
+    var freeView by remember { mutableStateOf<FreeView?>(null) }
     var telemetry by remember { mutableStateOf(Telemetry()) }
     var connected by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(host.isBlank()) }
@@ -72,6 +73,9 @@ private fun App() {
             onZoomIn = { unitsPerDp = (unitsPerDp / 1.4).coerceAtLeast(0.25) },
             onZoomOut = { unitsPerDp = (unitsPerDp * 1.4).coerceAtMost(8.0) },
             onSettings = { showSettings = true },
+            freeView = freeView,
+            onFreeView = { freeView = it },
+            onZoomBy = { factor -> unitsPerDp = (unitsPerDp / factor).coerceIn(0.25, 8.0) },
         )
         if (showSettings) {
             SettingsDialog(
