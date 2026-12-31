@@ -56,9 +56,8 @@ fun NavigationScreen(
                 placeName(tiles.cities, telemetry.x, telemetry.z)
             }
             val notice = navigator.status
-                ?: if (navigator.route?.usesFerry == true) "Az útvonal komppal rövidít" else null
             TopCard(
-                telemetry, connected, tiles.info != null, tiles.error, notice, place, colors,
+                telemetry, connected, tiles.info != null, tiles.error, notice, navigator.guidance, place, colors,
                 Modifier.align(Alignment.TopCenter),
             )
 
@@ -93,6 +92,7 @@ private fun TopCard(
     hasMap: Boolean,
     mapError: String?,
     routeNotice: String?,
+    guidance: Guidance?,
     place: String?,
     colors: Palette,
     modifier: Modifier,
@@ -127,8 +127,12 @@ private fun TopCard(
             .background(colors.top, RoundedCornerShape(22.dp))
             .padding(horizontal = 20.dp, vertical = 14.dp),
     ) {
-        Text(title, color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold)
-        Text(detail, color = Color(0xFFD5DCEC), fontSize = 15.sp)
+        if (connected && hasMap && guidance != null) {
+            ManeuverContent(guidance, telemetry.destinationCity)
+        } else {
+            Text(title, color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold)
+            Text(detail, color = Color(0xFFD5DCEC), fontSize = 15.sp)
+        }
         if (connected && routeNotice != null) {
             Text(routeNotice, color = Color(0xFF8FC2FF), fontSize = 13.sp)
         }

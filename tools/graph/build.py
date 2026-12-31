@@ -1,5 +1,6 @@
 from geo import *
 import pickle,time,heapq
+import turns
 def side_dir(r_look): pass
 def vehicle(l): return 'road.' in l or 'slow_road' in l
 def key_grid(p): return (int(p[0]//2),int(p[1]//2))
@@ -87,7 +88,7 @@ while todo:
             if not hand[j] and hand_needed.get(d['roads'][j]['l']): hand[j]=hand[i]; todo.append(j)
 print('menetoldal:',collections.Counter(hand))
 # 3. gráf
-V=[]; E=[]  # E: (a,b,pontok,fajta)  0=útsáv 1=kereszteződés
+V=[]; E=[]; APP=[]; RING={}; _shared=collections.Counter(u for p in d['prefabs'] if DEFS[p['p']]['curves'] or not p.get('hidden') for u in p['n'])  # E: (a,b,pontok,fajta)  0=útsáv 1=kereszteződés
 portgrid=collections.defaultdict(list)
 def vert(p):
     V.append(p); return len(V)-1
@@ -117,6 +118,25 @@ for df,pts,ports,it in prefs:
             if g not in vid: vid[g]=vert(pts[i][0 if side==0 else -1])
             vs.append(vid[g])
         E.append((vs[0],vs[1],pts[i],1))
+    # megközelítések: honnan, melyik sávból, merre
+    nodes=df['nodes']; K=len(nodes); uid=[None]*K
+    for k,u in enumerate(it['n']): uid[(it['o']+k)%K]=u
+    outnode={ci:k for k,pn in enumerate(nodes) for ci in pn['out'] if ci>=0}
+    if it['p'] not in RING: RING[it['p']]='round' in df['file'] and turns.has_ring(df['curves'])
+    for k,pn in enumerate(nodes):
+        ent=[ci for ci in pn['in'] if ci>=0]
+        if not ent: continue
+        r=turns.approach(df['curves'],pts,[(vid[find(2*ci)],ci) for ci in ent],outnode,
+                         lambda x: uid[x] in _vis or _shared[uid[x]]>1, RING[it['p']])
+        if not r: continue
+        lanes_,exits_=r
+        # sávok balról jobbra
+        p0,p1=pts[ent[0]][0],pts[ent[0]][1]; t=(p1[0]-p0[0],p1[1]-p0[1])
+        merged={}
+        for v,ci,m in lanes_: merged[v]=merged.get(v,0)|m
+        ls=sorted(merged.items(),key=lambda q:-(V[q[0]][0]-p0[0])*t[1]+(V[q[0]][1]-p0[1])*t[0])
+        ex=[(a,no,ang,off,sorted({vid[find(2*ci+1)] for ci in nodes[kk]['out'] if ci>=0})) for kk,a,no,ang,off in exits_]
+        APP.append((ls,ex))
 for ri,(r,c) in enumerate(zip(d['roads'],centers)):
     h=hand[ri] or 1
     ln=[(x*h if hand_needed.get(r['l']) else x,f) for x,f in lanes[r['l']]]
@@ -172,4 +192,6 @@ for uid,vs in portgrid.items():
         E.append((a,b,[V[a],V[b]],4)); turns+=1
 print('megfordulók',turns)
 pickle.dump((dict(portgrid),lanes),open("ports.pkl","wb"),4)
+print('megközelítések',len(APP),'körforgalom-minták',sum(RING.values()))
+pickle.dump(APP,open('app.pkl','wb'),4)
 pickle.dump((V,E),open('graph.pkl','wb'),4)

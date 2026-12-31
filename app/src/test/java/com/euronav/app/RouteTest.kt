@@ -27,7 +27,7 @@ class RouteTest {
         val bytes = ByteArrayOutputStream()
         DataOutputStream(bytes).run {
             writeBytes("ENRG")
-            listOf(1, vertices.size, edges.size, 0).forEach { writeInt(it) }
+            listOf(2, vertices.size, edges.size, 0).forEach { writeInt(it) }
             vertices.forEach { (x, z) -> writeInt(x * 10); writeInt(z * 10) }
             vertices.forEach { writeByte(1) }
             edges.forEach { (a, b, cost, ferry) ->
@@ -37,6 +37,14 @@ class RouteTest {
                 writeByte(ferry)
                 writeShort(0)
             }
+            // Egy elágazás a (500,0) pontban: a jobb sáv tovább, a bal sáv zsákutca.
+            writeInt(1)
+            writeByte(2)
+            writeByte(1)
+            writeInt(-1); writeShort(0)
+            writeInt(1); writeShort(1)
+            writeByte(Action.KEEP_RIGHT.ordinal); writeByte(0); writeShort(12); writeFloat(20f)
+            writeByte(1); writeInt(2)
         }
         return RoadGraph.read(ByteArrayInputStream(bytes.toByteArray()))
     }
@@ -68,5 +76,37 @@ class RouteTest {
         assertFalse(on.wrongWay)
         assertTrue(route.progress(0, 600.0, 2.0, -east).wrongWay)
         assertTrue(route.progress(0, 600.0, 200.0, east).distance > OFF_ROUTE_DISTANCE)
+    }
+
+    @Test
+    fun guidanceGivesDistanceAndLane() {
+        val route = graph().route(100.0, 0.0, east, 1000.0, 1000.0)!!
+        val turn = route.maneuvers.first()
+        assertEquals(Action.KEEP_RIGHT, turn.action)
+        assertEquals(420.0, turn.at, 0.1)
+        assertEquals(listOf(false, true), turn.lanes.map { it.good })
+
+        val along = route.progress(0, 300.0, 1.0, east).along
+        val guidance = guidance(route.maneuvers, along)!!
+        assertEquals(220.0, guidance.distance, 0.1)
+        assertEquals(turn, guidance.laneChoice)
+        assertEquals(Action.ARRIVE, guidance(route.maneuvers, 500.0)!!.next.action)
+    }
+
+    @Test
+    fun straightJunctionDoesNotHideNextTurn() {
+        val lanes = listOf(Lane(listOf(Action.STRAIGHT), true), Lane(listOf(Action.EXIT_RIGHT), false))
+        val list = listOf(Maneuver(Action.STRAIGHT, 300.0, lanes = lanes), Maneuver(Action.LEFT, 900.0))
+        val result = guidance(list, 100.0)!!
+        assertEquals(Action.LEFT, result.next.action)
+        assertEquals(800.0, result.distance, 0.1)
+        assertEquals(200.0, result.laneDistance, 0.1)
+    }
+
+    @Test
+    fun distancesAreReadable() {
+        assertEquals("Most", formatDistance(9.0))
+        assertEquals("350 m", formatDistance(348.0))
+        assertEquals("1,2 km", formatDistance(1240.0))
     }
 }

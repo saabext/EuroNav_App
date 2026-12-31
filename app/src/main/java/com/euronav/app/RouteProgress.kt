@@ -5,7 +5,13 @@ import kotlin.math.hypot
 import kotlin.math.sin
 
 /** Hol tart a kamion az útvonalon: a `segment`. szakaszon, `distance` távolságra tőle. */
-data class Progress(val segment: Int, val distance: Double, val wrongWay: Boolean)
+data class Progress(
+    val segment: Int,
+    val distance: Double,
+    val wrongWay: Boolean,
+    /** Megtett út az útvonal elejétől. */
+    val along: Double = 0.0,
+)
 
 private const val LOOK_BACK = 5
 private const val LOOK_AHEAD = 60
@@ -26,7 +32,7 @@ fun Route.progress(previousSegment: Int, x: Double, z: Double, heading: Double):
             val distance = hypot(x - ax - t * dx, z - az - t * dz)
             if (distance < best.distance) {
                 val along = (dx * sin(heading) - dz * cos(heading)) / len
-                best = Progress(i, distance, along < -0.3)
+                best = Progress(i, distance, along < -0.3, this.along[i] + t * len)
             }
         }
         return best

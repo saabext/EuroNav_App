@@ -1,14 +1,17 @@
-"""A graph.pkl-ből tömör route.bin készül az alkalmazásnak (gzip, big-endian).
+"""A graph.pkl-ből tömör route2.bin készül az alkalmazásnak (gzip, big-endian).
 Fejléc: 'ENRG', verzió, csúcsszám, élszám, belső pontok száma.
 Csúcs x,z (int32, 0,1 egység), csúcsjelző (1 = fő hálózat), élek: honnan, hova (int32), költség (float32),
-jelző (1 = komp), belső pontok száma (uint16); végül a belső pontok (int32 párok)."""
+jelző (1 = komp, 2 = megfordulás), belső pontok száma (uint16); a belső pontok (int32 párok);
+végül a kereszteződés-megközelítések: sávok (csúcs, elérhető kijáratok bitjei) és kijáratok (turns.py szerinti utasítás,
+körforgalmi kijáratszám, szög, elágazás távolsága, csúcsok)."""
 import pickle,math,collections,json,gzip,struct,sys
 from array import array
-V,E=pickle.load(open('graph.pkl','rb'))
+V,E=pickle.load(open('graph.pkl','rb')); APP=pickle.load(open('app.pkl','rb'))
+keep_v={v for ls,ex in APP for v,_ in ls}|{v for ls,ex in APP for e in ex for v in e[4]}
 d=json.load(gzip.open('RoadData.json.gz','rt'))
 def plen(p): return sum(math.dist(a,b) for a,b in zip(p,p[1:]))
 # él: [honnan, hova, pontok, költség, komp]
-E=[[a,b,p,plen(p)+{2:8,4:600}.get(k,0),k==3] for a,b,p,k in E if a!=b or plen(p)>2]
+E=[[a,b,p,plen(p)+{2:8,4:600}.get(k,0),1 if k==3 else 2 if k==4 else 0] for a,b,p,k in E if a!=b or plen(p)>2]
 def scc(n,adj):
     idx=[0]*n;low=[0]*n;on=bytearray(n);st=[];comp=[-1]*n;c=0;t=1
     for s in range(n):
@@ -44,21 +47,23 @@ grid=collections.defaultdict(list)
 for v,p in enumerate(V):
     if size[comp[v]]>1000: grid[(int(p[0]//500),int(p[1]//500))].append(v)
 def port_vertices(p):
-    best={}
+    """A legközelebbi jelentős hálózatrész csúcsai a kikötőnél: minden irányú sáv, hogy ne kelljen visszafordulni."""
+    near=[]
     x,z=int(p[0]//500),int(p[1]//500)
     for dx in (-2,-1,0,1,2):
         for dz in (-2,-1,0,1,2):
-            for v in grid.get((x+dx,z+dz),()):
-                dd=math.dist(V[v],p); c=comp[v]
-                if dd<900 and (c not in best or dd<best[c][0]): best[c]=(dd,v)
-    return [v for _,v in sorted(best.values())]
+            near+=[(math.dist(V[v],p),v) for v in grid.get((x+dx,z+dz),()) if math.dist(V[v],p)<900]
+    near.sort()
+    return [(q,v) for q,v in near if comp[v]==comp[near[0][1]] and q<near[0][0]+60][:12]
 seen=set(); ferries=0
 for f in d['ferries']:
     a,b=port_vertices(f['a']),port_vertices(f['b'])
     if not a or not b: print('bekötetlen komp',f); continue
-    for u,w in ((a[0],b[0]),(b[0],a[0])):
-        if (u,w) in seen: continue
-        seen.add((u,w)); E.append([u,w,[V[u],V[w]],math.dist(V[u],V[w])+150,True]); ferries+=1
+    for A,B in ((a,b),(b,a)):
+        for qu,u in A:
+            for qw,w in B:
+                if (u,w) in seen: continue
+                seen.add((u,w)); E.append([u,w,[V[u],V[w]],math.dist(V[u],V[w])+150,1]); ferries+=1
 print('komp élek',ferries)
 # csak a fő hálózat és ami abból elérhető / abba vezet
 out,inn=adjacency()
@@ -77,6 +82,7 @@ E=[e for e in E if (fw[e[0]] or bw[e[0]]) and (fw[e[1]] or bw[e[1]])]
 ine=collections.defaultdict(set); oute=collections.defaultdict(set)
 for i,e in enumerate(E): oute[e[0]].add(i); ine[e[1]].add(i)
 for v in range(len(V)):
+    if v in keep_v: continue
     if len(ine.get(v,()))==1 and len(oute.get(v,()))==1:
         i=next(iter(ine[v])); j=next(iter(oute[v]))
         if i==j or E[i][4] or E[j][4] or E[i][0]==E[j][1]: continue
@@ -110,12 +116,23 @@ inner=array('i'); edges=bytearray()
 for a,b,p,c,f in rows:
     mid=p[1:-1][:65535]
     for x,z in mid: inner.append(round(x*10)); inner.append(round(z*10))
-    edges+=struct.pack('>iifBH',a,b,c,1 if f else 0,len(mid))
+    edges+=struct.pack('>iifBH',a,b,c,f,len(mid))
 vx=array('i')
 for v in order: vx.append(round(V[v][0]*10)); vx.append(round(V[v][1]*10))
 flags=bytes(1 if comp[v]==main else 0 for v in order)
 npts=len(inner)//2
-raw=b'ENRG'+struct.pack('>iiii',1,len(order),len(rows),npts)+be(vx)+flags+bytes(edges)+be(inner)
-with gzip.open('route.bin','wb',6) as f: f.write(raw)
+def app_bytes():
+    out=bytearray(); n=0
+    for ls,ex in APP:
+        if not any(v in used for v,_ in ls): continue
+        n+=1; out+=struct.pack('>BB',len(ls),len(ex))
+        for v,m in ls: out+=struct.pack('>iH',used.get(v,-1),m)
+        for a,no,ang,off,vs in ex:
+            vs=[used[v] for v in vs if v in used]
+            out+=struct.pack('>BBhfB',a,no,ang,off,len(vs))+b''.join(struct.pack('>i',v) for v in vs)
+    print('megközelítés',n)
+    return struct.pack('>i',n)+bytes(out)
+raw=b'ENRG'+struct.pack('>iiii',2,len(order),len(rows),npts)+be(vx)+flags+bytes(edges)+be(inner)+app_bytes()
+with gzip.open('route2.bin','wb',6) as f: f.write(raw)
 import os
-print('csúcs',len(order),'él',len(rows),'pont',npts,'nyers MB',len(raw)/1e6,'tömörítve MB',os.path.getsize('route.bin')/1e6,'fő hálózat',sum(flags)/len(flags))
+print('csúcs',len(order),'él',len(rows),'pont',npts,'nyers MB',len(raw)/1e6,'tömörítve MB',os.path.getsize('route2.bin')/1e6,'fő hálózat',sum(flags)/len(flags))

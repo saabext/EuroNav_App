@@ -24,7 +24,7 @@ private const val OFF_ROUTE_FRAMES = 30
 
 /** Az úthálózat letöltése a hídról, útvonaltervezés és újratervezés a telemetria alapján. */
 class Navigator(context: Context, private val scope: CoroutineScope) {
-    private val saved = File(context.filesDir, "route.bin")
+    private val saved = File(context.filesDir, "route2.bin")
     private val http = OkHttpClient.Builder()
         .connectTimeout(3, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
@@ -43,6 +43,10 @@ class Navigator(context: Context, private val scope: CoroutineScope) {
     var segment by mutableIntStateOf(0)
         private set
 
+    /** A következő teendő; null, ha nincs útvonal. */
+    var guidance by mutableStateOf<Guidance?>(null)
+        private set
+
     /** Rövid tájékoztatás, ha nincs (még) útvonal. */
     var status by mutableStateOf<String?>(null)
         private set
@@ -55,11 +59,11 @@ class Navigator(context: Context, private val scope: CoroutineScope) {
         status = "Úthálózat betöltése…"
         while (graph == null) {
             graph = withContext(Dispatchers.IO) {
-                download("http://$host:25555/tiles/route.bin")
+                download("http://$host:25555/tiles/route2.bin")
                 readSaved()
             }
             if (graph == null) {
-                status = "Nincs útvonalfájl (route.bin a tiles mappában)"
+                status = "Nincs útvonalfájl (route2.bin a tiles mappában)"
                 delay(10_000)
             }
         }
@@ -91,6 +95,7 @@ class Navigator(context: Context, private val scope: CoroutineScope) {
         planning = null
         route = null
         segment = 0
+        guidance = null
         plannedFor = ""
         plannedAt = 0
         offFrames = 0
@@ -124,6 +129,7 @@ class Navigator(context: Context, private val scope: CoroutineScope) {
             } else {
                 offFrames = 0
                 segment = progress.segment
+                guidance = guidance(current.maneuvers, progress.along)
             }
             // Kompon (vonaton) ülve nem tervezünk újra.
             if (offFrames < OFF_ROUTE_FRAMES || current.ferry[segment]) return
@@ -145,6 +151,7 @@ class Navigator(context: Context, private val scope: CoroutineScope) {
             if (result != null) {
                 route = result
                 segment = 0
+                guidance = guidance(result.maneuvers, 0.0)
                 status = null
             } else if (route == null) {
                 status = "Innen nem találok útvonalat"

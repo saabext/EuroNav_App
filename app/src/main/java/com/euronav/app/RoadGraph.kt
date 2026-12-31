@@ -15,7 +15,19 @@ import kotlin.math.sqrt
  * A kész útvonal: x0,z0,x1,z1,… játékbeli koordináták.
  * `ferry[i]` igaz, ha az i. és i+1. pont közötti szakasz komp.
  */
-class Route(val points: FloatArray, val ferry: BooleanArray, val length: Double) {
+class Route(
+    val points: FloatArray,
+    val ferry: BooleanArray,
+    val length: Double,
+    val maneuvers: List<Maneuver> = emptyList(),
+) {
+    /** Az egyes pontok távolsága az útvonal elejétől. */
+    val along = DoubleArray(points.size / 2).also {
+        for (i in 1 until it.size) {
+            it[i] = it[i - 1] + hypot(points[2 * i] - points[2 * i - 2], points[2 * i + 1] - points[2 * i - 1])
+        }
+    }
+
     val size: Int get() = points.size / 2
     fun x(i: Int) = points[2 * i]
     fun z(i: Int) = points[2 * i + 1]
@@ -27,7 +39,16 @@ private const val SNAP_NEAR = 12.0
 private const val SNAP_FAR = 120.0
 private val GOAL_RADII = doubleArrayOf(300.0, 800.0, 2000.0)
 
-/** A `route.bin` sávszintű, irányított úthálózat és az útvonalkeresés rajta (A*). */
+/** Egy kereszteződés bejárata: mely sávjaiból mely kijáratok érhetők el. */
+private class Approach(val laneVertices: IntArray, val laneExits: IntArray, val exits: List<Exit>)
+
+private class Exit(val action: Action, val number: Int, val angle: Int, val offset: Float, val vertices: IntArray)
+
+private const val FLAG_FERRY: Byte = 1
+private const val FLAG_U_TURN: Byte = 2
+private const val EXIT_SEARCH = 40
+
+/** A `route2.bin` sávszintű, irányított úthálózat és az útvonalkeresés rajta (A*). */
 class RoadGraph private constructor(
     private val vertexX: FloatArray,
     private val vertexZ: FloatArray,
@@ -36,13 +57,20 @@ class RoadGraph private constructor(
     private val from: IntArray,
     private val to: IntArray,
     private val cost: FloatArray,
-    private val isFerry: BooleanArray,
+    private val flags: ByteArray,
     /** Az e. él belső pontjai az `inner` tömbben: first[e] until first[e + 1]. */
     private val first: IntArray,
     private val inner: FloatArray,
+    approachList: List<Approach>,
 ) {
     val vertexCount: Int get() = vertexX.size
     val edgeCount: Int get() = from.size
+
+    private fun isFerry(e: Int) = flags[e] == FLAG_FERRY
+
+    private val approaches = HashMap<Int, Approach>().also { map ->
+        for (approach in approachList) for (v in approach.laneVertices) if (v >= 0) map[v] = approach
+    }
 
     private val outStart = IntArray(vertexCount + 1)
     private val outEdges = IntArray(edgeCount)
@@ -54,7 +82,7 @@ class RoadGraph private constructor(
         val next = outStart.copyOf()
         for (e in 0 until edgeCount) outEdges[next[from[e]]++] = e
         for (e in 0 until edgeCount) {
-            if (isFerry[e]) continue
+            if (isFerry(e)) continue
             forEachSegment(e) { ax, az, bx, bz ->
                 for (cx in cell(min(ax, bx))..cell(max(ax, bx))) {
                     for (cz in cell(min(az, bz))..cell(max(az, bz))) {
@@ -196,21 +224,66 @@ class RoadGraph private constructor(
         fun append(e: Int, firstIndex: Int) {
             for (i in firstIndex until pointCount(e)) {
                 points.add(px(e, i), pz(e, i))
-                ferry.add(isFerry[e])
+                ferry.add(isFerry(e))
             }
         }
         append(start.edge, start.segment + 1)
-        for (e in path) append(e, 1)
-        return Route(points.toArray(), ferry.toBooleanArray(), distance[goal].toDouble())
+        // Hányadik pontnál kezdődik az egyes élek szakasza; az utolsó elem az útvonal vége.
+        val startsAt = IntArray(path.size + 1)
+        path.forEachIndexed { i, e ->
+            startsAt[i] = ferry.size
+            append(e, 1)
+        }
+        startsAt[path.size] = ferry.size
+        val plain = Route(points.toArray(), ferry.toBooleanArray(), distance[goal].toDouble())
+        return Route(plain.points, plain.ferry, plain.length, maneuvers(path, startsAt, plain.along))
+    }
+
+    private fun maneuvers(path: List<Int>, startsAt: IntArray, along: DoubleArray): List<Maneuver> {
+        val result = ArrayList<Maneuver>()
+        var i = 0
+        while (i < path.size) {
+            val e = path[i]
+            val here = along[startsAt[i]]
+            if (isFerry(e)) result.add(Maneuver(Action.FERRY, here))
+            if (flags[e] == FLAG_U_TURN) result.add(Maneuver(Action.U_TURN, here, angle = 180))
+            val approach = approaches[from[e]]
+            var passed = 1
+            if (approach != null) {
+                search@ for (j in i until min(path.size, i + EXIT_SEARCH)) {
+                    val index = approach.exits.indexOfFirst { to[path[j]] in it.vertices }
+                    if (index < 0) continue
+                    val exit = approach.exits[index]
+                    val lanes = approach.laneExits.map { mask ->
+                        val reachable = approach.exits.filterIndexed { n, _ -> mask shr n and 1 == 1 }
+                        Lane(reachable.map { laneArrow(it) }.distinct().sortedBy { arrowAngle(it) }, mask shr index and 1 == 1)
+                    }
+                    result.add(Maneuver(exit.action, here + exit.offset, here, exit.number, exit.angle, lanes))
+                    passed = j - i + 1
+                    break@search
+                }
+            }
+            i += passed
+        }
+        result.add(Maneuver(Action.ARRIVE, along.last()))
+        return result
+    }
+
+    private fun laneArrow(exit: Exit): Action = if (exit.action != Action.ROUNDABOUT) exit.action else when {
+        exit.angle < -135 -> Action.U_TURN
+        exit.angle < -45 -> Action.LEFT
+        exit.angle <= 45 -> Action.STRAIGHT
+        exit.angle <= 135 -> Action.RIGHT
+        else -> Action.U_TURN
     }
 
     companion object {
-        /** A már kitömörített `route.bin` beolvasása. */
+        /** A már kitömörített `route2.bin` beolvasása. */
         fun read(stream: InputStream): RoadGraph {
             val input = DataInputStream(stream)
             val magic = ByteArray(4).also { input.readFully(it) }
             require(String(magic) == "ENRG") { "Nem útvonalfájl" }
-            require(input.readInt() == 1) { "Ismeretlen útvonalfájl-verzió" }
+            require(input.readInt() == 2) { "Ismeretlen útvonalfájl-verzió" }
             val vertices = input.readInt()
             val edges = input.readInt()
             val innerCount = input.readInt()
@@ -229,14 +302,14 @@ class RoadGraph private constructor(
             val from = IntArray(edges)
             val to = IntArray(edges)
             val cost = FloatArray(edges)
-            val ferry = BooleanArray(edges)
+            val flags = ByteArray(edges)
             val first = IntArray(edges + 1)
             val edgeData = block(edges * 15)
             for (e in 0 until edges) {
                 from[e] = edgeData.int
                 to[e] = edgeData.int
                 cost[e] = edgeData.float
-                ferry[e] = edgeData.get().toInt() != 0
+                flags[e] = edgeData.get()
                 first[e + 1] = first[e] + (edgeData.short.toInt() and 0xffff)
             }
             require(first[edges] == innerCount) { "Sérült útvonalfájl" }
@@ -250,7 +323,26 @@ class RoadGraph private constructor(
                 val buffer = ByteBuffer.wrap(chunk, 0, count * 4)
                 repeat(count) { inner[filled++] = buffer.int / 10f }
             }
-            return RoadGraph(vx, vz, main, from, to, cost, ferry, first, inner)
+            val actions = Action.entries
+            val approaches = List(input.readInt()) {
+                val laneCount = input.readUnsignedByte()
+                val exitCount = input.readUnsignedByte()
+                val vertexIds = IntArray(laneCount)
+                val masks = IntArray(laneCount)
+                for (n in 0 until laneCount) {
+                    vertexIds[n] = input.readInt()
+                    masks[n] = input.readUnsignedShort()
+                }
+                val exits = List(exitCount) {
+                    val action = actions[input.readUnsignedByte()]
+                    val number = input.readUnsignedByte()
+                    val angle = input.readShort().toInt()
+                    val offset = input.readFloat()
+                    Exit(action, number, angle, offset, IntArray(input.readUnsignedByte()) { input.readInt() })
+                }
+                Approach(vertexIds, masks, exits)
+            }
+            return RoadGraph(vx, vz, main, from, to, cost, flags, first, inner, approaches)
         }
     }
 }
