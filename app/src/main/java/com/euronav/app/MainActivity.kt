@@ -54,13 +54,23 @@ private fun App() {
 
     val scope = rememberCoroutineScope()
     val tiles = remember { TileStore(context.applicationContext, scope) }
-    val client = remember { BridgeClient(onFrame = { telemetry = it }, onConnected = { connected = it }) }
+    val navigator = remember { Navigator(context.applicationContext, scope) }
+    val client = remember {
+        BridgeClient(
+            onFrame = {
+                telemetry = it
+                navigator.update(it, tiles.cities)
+            },
+            onConnected = { connected = it },
+        )
+    }
 
     DisposableEffect(host) {
         client.connect(host)
         onDispose { client.close() }
     }
     LaunchedEffect(host) { tiles.load(host) }
+    LaunchedEffect(host) { navigator.load(host) }
 
     val night = isNight(mode, telemetry.gameTime)
     MaterialTheme(colorScheme = if (night) darkColorScheme() else lightColorScheme()) {
@@ -68,6 +78,7 @@ private fun App() {
             telemetry = telemetry,
             connected = connected,
             tiles = tiles,
+            navigator = navigator,
             night = night,
             unitsPerDp = unitsPerDp,
             onZoomIn = { unitsPerDp = (unitsPerDp / 1.4).coerceAtLeast(0.25) },

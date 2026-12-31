@@ -118,7 +118,12 @@ class TileStore(context: Context, private val scope: CoroutineScope) {
         (0 until array.length()).map { index ->
             val item = array.getJSONObject(index)
             val hungarian = item.optJSONObject("LocalizedNames")?.optString("hu_hu").orEmpty()
-            City(hungarian.ifBlank { item.getString("Name") }, item.getDouble("X"), item.getDouble("Y"))
+            val localized = item.optJSONObject("LocalizedNames")
+            val aliases = buildList {
+                add(item.getString("Name"))
+                localized?.keys()?.forEach { add(localized.optString(it)) }
+            }
+            City(hungarian.ifBlank { item.getString("Name") }, item.getDouble("X"), item.getDouble("Y"), aliases)
         }
     } catch (e: Exception) {
         emptyList()

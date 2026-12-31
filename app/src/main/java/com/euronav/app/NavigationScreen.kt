@@ -37,6 +37,7 @@ fun NavigationScreen(
     telemetry: Telemetry,
     connected: Boolean,
     tiles: TileStore,
+    navigator: Navigator,
     night: Boolean,
     unitsPerDp: Double,
     onZoomIn: () -> Unit,
@@ -48,13 +49,18 @@ fun NavigationScreen(
 ) {
     val colors = palette(night)
     Box(Modifier.fillMaxSize()) {
-        MapView(telemetry, tiles, night, unitsPerDp, freeView, onFreeView, onZoomBy)
+        MapView(telemetry, tiles, navigator.route, navigator.segment, night, unitsPerDp, freeView, onFreeView, onZoomBy)
 
         Box(Modifier.fillMaxSize().safeDrawingPadding().padding(12.dp)) {
             val place = remember(tiles.cities, telemetry.x, telemetry.z) {
                 placeName(tiles.cities, telemetry.x, telemetry.z)
             }
-            TopCard(telemetry, connected, tiles.info != null, tiles.error, place, colors, Modifier.align(Alignment.TopCenter))
+            val notice = navigator.status
+                ?: if (navigator.route?.usesFerry == true) "Az útvonal komppal rövidít" else null
+            TopCard(
+                telemetry, connected, tiles.info != null, tiles.error, notice, place, colors,
+                Modifier.align(Alignment.TopCenter),
+            )
 
             Column(
                 modifier = Modifier.align(Alignment.CenterEnd),
@@ -86,6 +92,7 @@ private fun TopCard(
     connected: Boolean,
     hasMap: Boolean,
     mapError: String?,
+    routeNotice: String?,
     place: String?,
     colors: Palette,
     modifier: Modifier,
@@ -122,6 +129,9 @@ private fun TopCard(
     ) {
         Text(title, color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold)
         Text(detail, color = Color(0xFFD5DCEC), fontSize = 15.sp)
+        if (connected && routeNotice != null) {
+            Text(routeNotice, color = Color(0xFF8FC2FF), fontSize = 13.sp)
+        }
         if (connected && mapError != null) {
             Text(mapError, color = Color(0xFFFFC53D), fontSize = 12.sp)
         }

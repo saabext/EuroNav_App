@@ -140,18 +140,5 @@ for uid,vs in portgrid.items():
                     a,b=(v,best[1]) if isend else (best[1],v)
                     E.append((a,b,[V[a],V[b]],2)); added+=1
 print('áthidalás',added,'csúcs',len(V),'él',len(E))
-# 5. kompok / vonatok: a kikötőhöz legközelebbi csúcsok összekötése
-hasout={a for a,b,p,k in E}; hasin={b for a,b,p,k in E}
-nf=0
-def near_vs(p,cands,R=250,n=6):
-    c=sorted((math.dist(V[v],p),v) for v in cands if abs(V[v][0]-p[0])<R and abs(V[v][1]-p[1])<R)
-    return [v for _,v in c[:n*8:8]]
-for f in d['ferries']:
-    a,b=tuple(f['a']),tuple(f['b'])
-    for p,q in ((a,b),(b,a)):
-        for u in near_vs(p,hasin):
-            for w in near_vs(q,hasout):
-                E.append((u,w,[V[u],V[w]],3)); nf+=1
-print('komp élek',nf, 'kikötőpárok', len(d['ferries']))
 pickle.dump((dict(portgrid),lanes),open("ports.pkl","wb"),4)
 pickle.dump((V,E),open('graph.pkl','wb'),4)

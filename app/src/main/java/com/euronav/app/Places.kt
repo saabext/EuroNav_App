@@ -2,7 +2,21 @@ package com.euronav.app
 
 import kotlin.math.hypot
 
-data class City(val name: String, val x: Double, val z: Double)
+data class City(
+    val name: String,
+    val x: Double,
+    val z: Double,
+    /** A város neve a játék többi nyelvén. */
+    val aliases: List<String> = emptyList(),
+)
+
+/** A fuvar célvárosa a telemetriában kapott név alapján. */
+fun findCity(cities: List<City>, name: String): City? {
+    if (name.isBlank()) return null
+    return cities.firstOrNull { city ->
+        city.name.equals(name, ignoreCase = true) || city.aliases.any { it.equals(name, ignoreCase = true) }
+    }
+}
 
 private const val IN_CITY = 700.0
 private const val NEAR_CITY = 4000.0

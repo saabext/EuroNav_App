@@ -11,6 +11,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
+import kotlin.math.abs
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
@@ -40,6 +45,8 @@ private const val MAX_TILES = 100
 fun MapView(
     telemetry: Telemetry,
     tiles: TileStore,
+    route: Route?,
+    routeSegment: Int,
     night: Boolean,
     unitsPerDp: Double,
     freeView: FreeView?,
@@ -166,6 +173,14 @@ fun MapView(
                     }
                 }
 
+                if (route != null) {
+                    withTransform({
+                        rotate(-Math.toDegrees(bearing).toFloat(), anchor)
+                    }) {
+                        drawRoute(route, routeSegment, telemetry, anchor, centerX, centerZ, unitsPerPx, radius, density)
+                    }
+                }
+
                 val s = 14f * density
                 val truck = Offset(
                     (anchor.x + (telemetry.x - centerX) / unitsPerPx).toFloat(),
@@ -189,4 +204,62 @@ fun MapView(
             }
         }
     }
+}
+
+/** A hátralévő útvonal kék vonala; a kompszakasz szaggatott. */
+private fun DrawScope.drawRoute(
+    route: Route,
+    segment: Int,
+    telemetry: Telemetry,
+    anchor: Offset,
+    centerX: Double,
+    centerZ: Double,
+    unitsPerPx: Double,
+    radius: Double,
+    density: Float,
+) {
+    fun screen(x: Double, z: Double) = Offset(
+        (anchor.x + (x - centerX) / unitsPerPx).toFloat(),
+        (anchor.y + (z - centerZ) / unitsPerPx).toFloat(),
+    )
+
+    val road = Path()
+    val water = Path()
+    var last = screen(telemetry.x, telemetry.z)
+    var drawing: Path? = null
+    val minStep = 3f * density
+    for (i in segment + 1 until route.size) {
+        val x = route.x(i).toDouble()
+        val z = route.z(i).toDouble()
+        val point = screen(x, z)
+        val isWater = route.ferry[i - 1]
+        val visible = abs(x - centerX) < radius * 1.5 && abs(z - centerZ) < radius * 1.5
+        val previousVisible = abs(route.x(i - 1) - centerX) < radius * 1.5 && abs(route.z(i - 1) - centerZ) < radius * 1.5
+        if (!visible && !previousVisible && !isWater) {
+            drawing = null
+            last = point
+            continue
+        }
+        // Az egymásra torlódó pontokat kihagyjuk.
+        if (drawing != null && !isWater && (point - last).getDistance() < minStep && i < route.size - 1) continue
+        val target = if (isWater) water else road
+        if (drawing !== target) {
+            target.moveTo(last.x, last.y)
+            drawing = target
+        }
+        target.lineTo(point.x, point.y)
+        last = point
+    }
+    val round = StrokeCap.Round
+    drawPath(road, Color(0xFF0B3D91), style = Stroke(width = 10f * density, cap = round, join = StrokeJoin.Round))
+    drawPath(road, Color(0xFF2B7BFF), style = Stroke(width = 7f * density, cap = round, join = StrokeJoin.Round))
+    drawPath(
+        water,
+        Color(0xFF2B7BFF),
+        style = Stroke(
+            width = 5f * density,
+            cap = round,
+            pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f * density, 10f * density)),
+        ),
+    )
 }
