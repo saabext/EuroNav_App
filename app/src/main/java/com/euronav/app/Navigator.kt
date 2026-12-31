@@ -25,6 +25,18 @@ class Navigator(context: Context, private val scope: CoroutineScope) {
     /** Az úthálózat; a térkép közeli nézete is ebből rajzol. */
     var graph by mutableStateOf<RoadGraph?>(null)
         private set
+    private val signsFile = BridgeFile(context, "signs.bin")
+
+    /** Jelzőlámpák és vasúti átjárók. */
+    var signs by mutableStateOf<RoadSigns?>(null)
+        private set
+
+    /** Távolság a következő vasúti átjáróig, ha 600 méteren belül van. */
+    var crossingDistance by mutableStateOf<Double?>(null)
+        private set
+    private var along = 0.0
+    private var frame = 0
+
     private var planning: Job? = null
     private val jobs = JobTracker()
     private var plannedFor: JobTarget? = null
@@ -67,6 +79,27 @@ class Navigator(context: Context, private val scope: CoroutineScope) {
         status = null
     }
 
+    suspend fun loadSigns(host: String) {
+        if (host.isBlank()) return
+        while (signs == null) {
+            signs = withContext(Dispatchers.IO) { signsFile.fetch(host) { RoadSigns.read(it) } }
+            if (signs == null) delay(30_000)
+        }
+    }
+
+    private fun updateCrossing(network: RoadGraph, telemetry: Telemetry) {
+        val known = signs ?: return
+        // Másodpercenként négyszer bőven elég.
+        if (frame++ % 5 != 0) return
+        val current = route
+        crossingDistance = when {
+            current == null -> network.nextCrossing(known, telemetry.x, telemetry.z, telemetry.heading)
+            // Letértünk az útvonalról: az új terv elkészültéig a valódi utat nézzük.
+            offFrames > 0 -> network.nextCrossing(known, telemetry.x, telemetry.z, telemetry.heading)
+            else -> current.nextCrossing(known, segment, along)
+        }
+    }
+
     private fun clear() {
         planning?.cancel()
         planning = null
@@ -82,6 +115,11 @@ class Navigator(context: Context, private val scope: CoroutineScope) {
     /** Minden telemetria-keretnél hívandó. */
     fun update(telemetry: Telemetry, cities: List<City>) {
         val network = graph ?: return
+        updateRoute(network, telemetry, cities)
+        updateCrossing(network, telemetry)
+    }
+
+    private fun updateRoute(network: RoadGraph, telemetry: Telemetry, cities: List<City>) {
         val wanted = jobs.target(telemetry)
         target = wanted
         val city = wanted?.let { findCity(cities, it.city) }
@@ -113,6 +151,7 @@ class Navigator(context: Context, private val scope: CoroutineScope) {
             } else {
                 offFrames = 0
                 segment = progress.segment
+                along = progress.along
                 guidance = guidance(current.maneuvers, progress.along)
             }
             // Kompon (vonaton) ülve nem tervezünk újra.
@@ -139,6 +178,7 @@ class Navigator(context: Context, private val scope: CoroutineScope) {
             if (result != null) {
                 route = result
                 segment = 0
+                along = 0.0
                 guidance = guidance(result.maneuvers, 0.0)
                 status = if (exact) null else "A cég pontos helye nem ismert, a városig vezetlek"
             } else if (route == null) {

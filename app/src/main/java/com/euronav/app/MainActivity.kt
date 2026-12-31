@@ -120,6 +120,13 @@ private fun App() {
     LaunchedEffect(host) { tiles.load(host) }
     LaunchedEffect(host) { navigator.load(host) }
     LaunchedEffect(host) { details.load(host) }
+    LaunchedEffect(host) { navigator.loadSigns(host) }
+
+    // Átjárónként egyszer szól, amikor 600 méteren belülre érünk; álló kamionnál nem.
+    val crossingAhead = link == Link.LIVE && navigator.crossingDistance != null
+    LaunchedEffect(crossingAhead) {
+        if (crossingAhead && telemetry.speedKmh > 5) beep()
+    }
 
     val night = isNight(mode, telemetry.gameTime)
     MaterialTheme(colorScheme = if (night) darkColorScheme() else lightColorScheme()) {

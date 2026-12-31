@@ -1,5 +1,6 @@
 package com.euronav.app
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -57,19 +58,24 @@ fun NavigationScreen(
     val colors = palette(night)
     val connected = link == Link.LIVE
     Box(Modifier.fillMaxSize()) {
-        MapView(telemetry, tiles, details, navigator.graph, navigator.route, navigator.segment, night, unitsPerDp, freeView, onFreeView, onZoomBy)
+        MapView(telemetry, tiles, details, navigator.graph, navigator.signs, navigator.route, navigator.segment, night, unitsPerDp, freeView, onFreeView, onZoomBy)
 
         Box(Modifier.fillMaxSize().safeDrawingPadding().padding(12.dp)) {
             val place = remember(tiles.cities, telemetry.x, telemetry.z) {
                 placeName(tiles.cities, telemetry.x, telemetry.z)
             }
             val notice = navigator.status
-            if (link != Link.LIVE) {
-                ConnectionCard(link, problem, wifi, host, colors, Modifier.align(Alignment.TopCenter))
-            } else TopCard(
-                telemetry, tiles.info != null, tiles.error, notice, navigator.guidance, navigator.target, place, colors,
-                Modifier.align(Alignment.TopCenter),
-            )
+            Column(Modifier.align(Alignment.TopCenter), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (link != Link.LIVE) {
+                    ConnectionCard(link, problem, wifi, host, colors, Modifier)
+                } else {
+                    TopCard(
+                        telemetry, tiles.info != null, tiles.error, notice, navigator.guidance, navigator.target, place, colors,
+                        Modifier,
+                    )
+                    navigator.crossingDistance?.let { CrossingWarning(it) }
+                }
+            }
 
             Column(
                 modifier = Modifier.align(Alignment.CenterEnd),
@@ -141,6 +147,27 @@ private fun TopCard(
         }
         if (mapError != null) {
             Text(mapError, color = Color(0xFFFFC53D), fontSize = 12.sp)
+        }
+    }
+}
+
+/** Vasúti átjáró 600 méteren belül. */
+@Composable
+private fun CrossingWarning(distance: Double) {
+    val shape = RoundedCornerShape(18.dp)
+    Row(
+        modifier = Modifier
+            .shadow(6.dp, shape)
+            .background(Color(0xFFFFD23D), shape)
+            .padding(horizontal = 16.dp, vertical = 10.dp)
+            .semantics(mergeDescendants = true) {},
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Canvas(Modifier.size(36.dp)) { levelCrossing(center, size.minDimension * 0.44f) }
+        Column {
+            Text("Vasúti átjáró", color = Color(0xFF14181F), fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+            Text(formatDistance(distance), color = Color(0xFF14181F), fontSize = 16.sp, fontWeight = FontWeight.Bold)
         }
     }
 }

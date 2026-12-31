@@ -187,6 +187,37 @@ namespace EuroNavExport
             return $"{written} épület jellegű modell, {rows.Count} épületsor, {failures.Count} olvasási hiba {sectors} térképrészletből";
         }
 
+        /// <summary>Mely kereszteződésekben áll jelzőlámpa vagy sorompó, és melyik készletből.</summary>
+        public static string WriteSignals(string path)
+        {
+            var signals = new Dictionary<ulong, ulong>();
+            int sectors = 0, failed = 0;
+            foreach (var file in SectorFiles())
+            {
+                var data = UberFileSystem.Instance.GetFile(file)?.Entry.Read();
+                if (data == null || data.Length < 20) continue;
+                var reader = new SectorReader(data);
+                reader.Read();
+                if (reader.Error != null) failed++;
+                foreach (var s in reader.Signals) signals[s.Key] = s.Value;
+                if (++sectors % 500 == 0) Console.WriteLine($"{sectors} térképrészlet kész");
+            }
+            using (var file = File.Create(path))
+            using (var zip = new GZipStream(file, CompressionLevel.Optimal))
+            using (var text = new StreamWriter(zip, new UTF8Encoding(false)))
+            {
+                var world = UberFileSystem.Instance.GetDirectory("def/world")?.GetFiles() ?? new List<string>();
+                new JsonSerializer().Serialize(text, new
+                {
+                    format = 1,
+                    signals = signals.ToDictionary(p => p.Key.ToString("x"), p => ScsToken.TokenToString(p.Value)),
+                    definitions = WorldFiles("semaphore"),
+                    worldFiles = world,
+                });
+            }
+            return $"{signals.Count} jelzővel ellátott kereszteződés, {failed} olvasási hiba {sectors} térképrészletből";
+        }
+
         private static IEnumerable<string> SectorFiles()
         {
             var map = UberFileSystem.Instance.GetDirectory("map/europe");
@@ -264,6 +295,8 @@ namespace EuroNavExport
         public readonly List<Placed> Models = new List<Placed>();
         public readonly List<Row> Rows = new List<Row>();
         public readonly List<KeyValuePair<ulong, double[]>> Nodes = new List<KeyValuePair<ulong, double[]>>();
+        /// <summary>Kereszteződés (első csomópontja) és a rá állított jelzőlámpa-készlet.</summary>
+        public readonly List<KeyValuePair<ulong, ulong>> Signals = new List<KeyValuePair<ulong, ulong>>();
         public string Error;
         public int Version;
 
@@ -375,12 +408,18 @@ namespace EuroNavExport
                     Skip(4 + 8 * 9 + 12 * 2 + 8 * 3 + 3 * 20 + 8 + 16 + 4);
                     break;
                 case 4: // kereszteződés
+                {
                     Skip(16);
                     Array32(8);
-                    n = Array32(8);
+                    n = Count(8);
+                    var first = n > 0 ? BitConverter.ToUInt64(_d, _o) : 0;
+                    Skip(n * 8);
                     Array32(8);
-                    Skip(8 + 2 + n * 12 + 8);
+                    Skip(8 + 2 + n * 12);
+                    var profile = U64();
+                    if (profile != 0) Signals.Add(new KeyValuePair<ulong, ulong>(first, profile));
                     break;
+                }
                 case 5: // modell
                 {
                     var model = new Placed { Token = U64() };

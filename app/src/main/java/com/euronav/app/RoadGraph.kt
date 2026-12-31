@@ -174,6 +174,54 @@ class RoadGraph private constructor(
         (0 until vertexCount).any { main[it] == 1.toByte() && hypot(vertexX[it] - x, vertexZ[it] - z) <= radius }
     }
 
+    /**
+     * A menetirány szerint előttünk lévő legközelebbi átjáró távolsága bármelyik ágon, ha nincs útvonal.
+     */
+    fun nextCrossing(signs: RoadSigns, x: Double, z: Double, heading: Double, limit: Double = CROSSING_WARNING_DISTANCE): Double? {
+        val crossings = signs.near(x, z, limit + 50).filter { it.kind == SignKind.LEVEL_CROSSING }
+        if (crossings.isEmpty()) return null
+        val start = starts(x, z, heading, SNAP_NEAR, false).minByOrNull { hypot(it.x - x, it.z - z) } ?: return null
+        var best = Double.MAX_VALUE
+        fun scan(e: Int, firstSegment: Int, startX: Float, startZ: Float, before: Double): Double {
+            var travelled = before
+            var ax = startX
+            var az = startZ
+            for (i in firstSegment until pointCount(e) - 1) {
+                val bx = px(e, i + 1)
+                val bz = pz(e, i + 1)
+                for (c in crossings) {
+                    positionOnSegment(ax, az, bx, bz, c.x, c.z)?.let { best = min(best, travelled + it) }
+                }
+                travelled += hypot(bx - ax, bz - az)
+                ax = bx
+                az = bz
+            }
+            return travelled
+        }
+
+        val reached = HashMap<Int, Double>()
+        val queue = MinQueue()
+        fun reach(v: Int, distance: Double) {
+            if (distance <= limit && distance < (reached[v] ?: Double.MAX_VALUE)) {
+                reached[v] = distance
+                queue.add(distance.toFloat(), v)
+            }
+        }
+        reach(to[start.edge], scan(start.edge, start.segment, start.x, start.z, 0.0))
+        val done = HashSet<Int>()
+        while (!queue.isEmpty) {
+            val v = queue.poll()
+            if (!done.add(v)) continue
+            val distance = reached.getValue(v)
+            if (distance >= best) break
+            for (n in outStart[v] until outStart[v + 1]) {
+                val e = outEdges[n]
+                if (flags[e] == 0.toByte()) reach(to[e], scan(e, 0, px(e, 0), pz(e, 0), distance))
+            }
+        }
+        return best.takeIf { it <= limit }
+    }
+
     /** Útvonal a cég kapujáig. */
     fun route(x: Double, z: Double, heading: Double, company: Company): Route? =
         if (company.gates.isEmpty()) null else route(x, z, heading, company.x, company.z, company.gates)

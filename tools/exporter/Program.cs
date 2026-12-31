@@ -29,7 +29,7 @@ namespace EuroNavExport
             try
             {
                 Console.OutputEncoding = Encoding.UTF8;
-                // Alapból az épületeket írja ki; az úthálózathoz: --utak
+                // Alapból a jelzőlámpákat írja ki; az úthálózathoz: --utak, az épületekhez: --epuletek
                 var gameDir = args.FirstOrDefault(a => !a.StartsWith("--")) ?? PickGameDir();
                 if (gameDir == null) return Finish("Nem lett mappa kiválasztva.", 1);
                 if (!File.Exists(Path.Combine(gameDir, "base_map.scs")) && !File.Exists(Path.Combine(gameDir, "base.scs")))
@@ -49,8 +49,10 @@ namespace EuroNavExport
                     return Finish($"KÉSZ: {summary}\nFájl: {output}", 0);
                 }
                 UberFileSystem.Instance.AddSourceDirectory(gameDir);
-                var target = Path.Combine(folder, "Buildings.json.gz");
-                return Finish($"KÉSZ: {Buildings.Write(target)}\nFájl: {target}", 0);
+                var buildings = args.Contains("--epuletek");
+                var target = Path.Combine(folder, buildings ? "Buildings.json.gz" : "Signals.json.gz");
+                var result = buildings ? Buildings.Write(target) : Buildings.WriteSignals(target);
+                return Finish($"KÉSZ: {result}\nFájl: {target}", 0);
             }
             catch (Exception ex)
             {

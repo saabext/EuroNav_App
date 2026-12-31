@@ -18,7 +18,9 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
@@ -40,6 +42,10 @@ private const val TRUCK_Y = 0.68f
 private const val TILT_DEGREES = 40f
 private const val MAX_TILES = 100
 
+/** Eddig a nézetig (méter/dp) látszanak a jelzőlámpák, illetve az átjárók ikonjai. */
+private const val LIGHTS_UNTIL = 2.0
+private const val CROSSINGS_UNTIL = 4.5
+
 /** Döntött, menetirányba forgó térkép a kamionnal. */
 @Composable
 fun MapView(
@@ -47,6 +53,7 @@ fun MapView(
     tiles: TileStore,
     details: MapDetails,
     graph: RoadGraph?,
+    signs: RoadSigns?,
     route: Route?,
     routeSegment: Int,
     night: Boolean,
@@ -189,6 +196,24 @@ fun MapView(
                     }
                 }
 
+                if (signs != null && unitsPerDp <= CROSSINGS_UNTIL) {
+                    withTransform({
+                        rotate(-Math.toDegrees(bearing).toFloat(), anchor)
+                    }) {
+                        for (sign in signs.near(centerX, centerZ, radius)) {
+                            if (sign.kind == SignKind.TRAFFIC_LIGHT && unitsPerDp > LIGHTS_UNTIL) continue
+                            val at = Offset(
+                                (anchor.x + (sign.x - centerX) / unitsPerPx).toFloat(),
+                                (anchor.y + (sign.z - centerZ) / unitsPerPx).toFloat(),
+                            )
+                            // Az ikon a képernyőhöz képest álljon egyenesen.
+                            withTransform({ rotate(Math.toDegrees(bearing).toFloat(), at) }) {
+                                if (sign.kind == SignKind.TRAFFIC_LIGHT) trafficLight(at, density) else levelCrossing(at, 13f * density)
+                            }
+                        }
+                    }
+                }
+
                 val s = 14f * density
                 val truck = Offset(
                     (anchor.x + (telemetry.x - centerX) / unitsPerPx).toFloat(),
@@ -270,4 +295,32 @@ private fun DrawScope.drawRoute(
             pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f * density, 10f * density)),
         ),
     )
+}
+
+private fun DrawScope.trafficLight(center: Offset, density: Float) {
+    val width = 13f * density
+    val height = 30f * density
+    val corner = Offset(center.x - width / 2, center.y - height / 2)
+    val rounding = CornerRadius(4f * density)
+    drawRoundRect(Color(0xFF14181F), corner, Size(width, height), rounding)
+    drawRoundRect(Color.White, corner, Size(width, height), rounding, Stroke(1.5f * density))
+    val lamps = listOf(Color(0xFFFF4D42), Color(0xFFFFC53D), Color(0xFF3DDC84))
+    lamps.forEachIndexed { i, color -> drawCircle(color, 3.4f * density, Offset(center.x, center.y + (i - 1) * 9f * density)) }
+}
+
+/** Sárga háromszög andráskereszttel. */
+fun DrawScope.levelCrossing(center: Offset, radius: Float) {
+    val triangle = Path().apply {
+        moveTo(center.x, center.y - radius)
+        lineTo(center.x + radius * 1.05f, center.y + radius * 0.8f)
+        lineTo(center.x - radius * 1.05f, center.y + radius * 0.8f)
+        close()
+    }
+    drawPath(triangle, Color(0xFFFFD23D))
+    drawPath(triangle, Color(0xFFD92D27), style = Stroke(radius * 0.2f, join = StrokeJoin.Round))
+    val c = Offset(center.x, center.y + radius * 0.25f)
+    val arm = radius * 0.3f
+    val ink = Color(0xFF14181F)
+    drawLine(ink, Offset(c.x - arm, c.y - arm), Offset(c.x + arm, c.y + arm), radius * 0.17f, StrokeCap.Round)
+    drawLine(ink, Offset(c.x + arm, c.y - arm), Offset(c.x - arm, c.y + arm), radius * 0.17f, StrokeCap.Round)
 }

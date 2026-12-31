@@ -113,4 +113,20 @@ class RouteTest {
         assertEquals("350 m", formatDistance(348.0))
         assertEquals("1,2 km", formatDistance(1240.0))
     }
+
+    @Test
+    fun crossingIsReportedOnlyAheadAndOnTheRoad() {
+        val g = graph()
+        val route = g.route(100.0, 0.0, east, 1000.0, 0.0)!!
+        fun signs(x: Double, z: Double) = RoadSigns(listOf(RoadSign(SignKind.LEVEL_CROSSING, x, z)))
+        // Az útvonalon 700 méterre van az átjáró: 100 méter megtétele után szól először.
+        assertEquals(null, route.nextCrossing(signs(800.0, 5.0), 0, 0.0))
+        assertEquals(500.0, route.nextCrossing(signs(800.0, 5.0), 0, 200.0)!!, 0.1)
+        assertEquals(null, route.nextCrossing(signs(800.0, 5.0), 1, 720.0))
+        assertEquals(null, route.nextCrossing(signs(800.0, 60.0), 0, 200.0))
+        // Útvonal nélkül, a hálózaton előre nézve ugyanez.
+        assertEquals(500.0, g.nextCrossing(signs(800.0, 5.0), 300.0, 2.0, east)!!, 0.1)
+        assertEquals(null, g.nextCrossing(signs(200.0, 5.0), 300.0, 2.0, east))
+        assertEquals(null, g.nextCrossing(signs(800.0, 5.0), 300.0, 2.0, -east))
+    }
 }
