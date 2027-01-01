@@ -151,10 +151,24 @@ private class NativeWebSocket(
     private val pingMillis: Long,
     private val listener: WebSocketListener,
     configuration: NSURLSessionConfiguration,
-) : NSObject(), WebSocket, NSURLSessionWebSocketDelegateProtocol {
+) : WebSocket {
+    /** A rendszer értesítései; külön objektum, mert Kotlin- és Objective-C-ős nem keverhető. */
+    private val events = object : NSObject(), NSURLSessionWebSocketDelegateProtocol {
+        override fun URLSession(session: NSURLSession, webSocketTask: NSURLSessionWebSocketTask, didOpenWithProtocol: String?) = opened()
+
+        override fun URLSession(
+            session: NSURLSession,
+            webSocketTask: NSURLSessionWebSocketTask,
+            didCloseWithCode: NSURLSessionWebSocketCloseCode,
+            reason: NSData?,
+        ) = closing(didCloseWithCode.toInt())
+
+        override fun URLSession(session: NSURLSession, task: NSURLSessionTask, didCompleteWithError: NSError?) = fail(didCompleteWithError)
+    }
+
     private val session = NSURLSession.sessionWithConfiguration(
         configuration.apply { timeoutIntervalForRequest = connectMillis / 1000.0 },
-        this,
+        events,
         null,
     )
     private var task: NSURLSessionWebSocketTask? = null
@@ -201,23 +215,16 @@ private class NativeWebSocket(
         }
     }
 
-    override fun URLSession(session: NSURLSession, webSocketTask: NSURLSessionWebSocketTask, didOpenWithProtocol: String?) {
+    private fun opened() {
         if (ended.value != 0) return
         listener.onOpen(this, Response(101, null))
         receive()
         ping()
     }
 
-    override fun URLSession(
-        session: NSURLSession,
-        webSocketTask: NSURLSessionWebSocketTask,
-        didCloseWithCode: NSURLSessionWebSocketCloseCode,
-        reason: NSData?,
-    ) {
-        if (ended.value == 0) listener.onClosing(this, didCloseWithCode.toInt(), "")
+    private fun closing(code: Int) {
+        if (ended.value == 0) listener.onClosing(this, code, "")
     }
-
-    override fun URLSession(session: NSURLSession, task: NSURLSessionTask, didCompleteWithError: NSError?) = fail(didCompleteWithError)
 
     override fun cancel() {
         end()
