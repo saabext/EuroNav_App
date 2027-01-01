@@ -76,7 +76,7 @@ def group(points,r):
     return res
 pos=lambda t:[(o['X'],o['Y']) for o in O if o['Type']==t]
 park=[p for p in dict.fromkeys(pos('Parking')) if not any(math.dist(p,g)<70 for g in garage) and road_within(p,150)]
-fuel=pos('Fuel'); rest=0
+fuel=[p for p in pos('Fuel') if not any(math.dist(p,g)<45 for g in pos('Garage'))]; rest=0
 for p in group(park,60):
     f=any(math.dist(p,q)<170 for q in fuel); rest+=f; out.append((4 if f else 3,p))
 print('parkolóhely',len(pos('Parking')),'elérhető',len(park),'pihenőhely',rest)

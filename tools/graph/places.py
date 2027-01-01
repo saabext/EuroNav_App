@@ -23,7 +23,12 @@ def group(points,r):
 O=[o for o in json.load(open('Overlays.json',encoding='utf-8-sig')) if owned({'dlc':o['DlcGuard']}) and not o['IsSecret']]
 out=[]
 for k,t in enumerate(('Service','Garage','Fuel','TruckDealer','Recruitment'),1):
-    pts=group(dict.fromkeys((o['X'],o['Y']) for o in O if o['Type']==t),60 if t=='Fuel' else 30)
+    at=dict.fromkeys((o['X'],o['Y']) for o in O if o['Type']==t)
+    if t=='Fuel':  # a garázsok saját töltője nem nyilvános kút, de ugyanaz az ikonja
+        own=[p for p in at if any(math.dist(p,(o['X'],o['Y']))<45 for o in O if o['Type']=='Garage')]
+        print('garázs saját töltője, kihagyva',len(own)); at=[p for p in at if p not in own]
+    if t=='Service': print('szerviz garázsnál',sum(any(math.dist(p,(o['X'],o['Y']))<45 for o in O if o['Type']=='Garage') for p in at))
+    pts=group(at,60 if t=='Fuel' else 30)
     g=[(gap(p),p) for p in pts]; ok=[p for q,p in g if q<120]; s=sorted(q for q,_ in g)
     print(t,len(pts),'úttal',len(ok),'távolság medián',round(s[len(s)//2]),'p90',round(s[int(len(s)*.9)])); out+=[(k,p) for p in sorted(ok)]
 with gzip.GzipFile('places.bin','wb',mtime=0) as f:
