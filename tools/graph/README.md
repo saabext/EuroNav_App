@@ -7,3 +7,5 @@
 5. Jelzések: a `tools/exporter` `--lampak` kapcsolóval `Signals.json.gz`-t ír, ebből (a `Cities.json` és `graph.pkl` mellett) `python3 signs.py` → `signs3.bin`.
 
 A `signs.py` a sebességmérő kamerákhoz a kapcsoló nélküli futás `Cameras.json.gz` fájlját is olvassa.
+
+Célpontok: `python3 places.py` (`Overlays.json`, `graph.pkl`) → `places.bin`.

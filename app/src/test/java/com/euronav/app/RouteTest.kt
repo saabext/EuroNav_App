@@ -8,6 +8,7 @@ import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
 import kotlin.math.PI
+import kotlin.math.hypot
 
 class RouteTest {
     /**
@@ -176,5 +177,21 @@ class RouteTest {
         assertEquals(false, isAnotherSign(350.0, 340.0))
         assertEquals(false, isAnotherSign(340.0, 345.0))
         assertEquals(false, isAnotherSign(8.0, null))
+    }
+
+    @Test
+    fun routesToAnyPointBesideTheRoad() {
+        val g = graph()
+        val goal = g.goalAt(800.0, 12.0)!!
+        val route = g.route(100.0, 0.0, east, goal)!!
+        assertEquals(700.0, route.along.last(), 0.5)
+        assertEquals(800f, route.x(route.size - 1), 0.1f)
+        assertEquals(Action.ARRIVE, route.maneuvers.last().action)
+        assertEquals(12.0, hypot(goal.x - 800.0, goal.z), 0.1)
+        // Ugyanazon az úton, előttünk: nem kell a végéig menni.
+        assertEquals(200.0, g.route(600.0, 0.0, east, goal)!!.along.last(), 0.5)
+        // Mögöttünk van, és nem lehet megfordulni.
+        assertEquals(null, g.route(900.0, 0.0, east, goal))
+        assertEquals(null, g.goalAt(50_000.0, 50_000.0))
     }
 }

@@ -17,7 +17,7 @@ private val ORDINALS = listOf("első", "második", "harmadik", "negyedik", "öt�
 private val COUNTS = listOf("", "", "két", "három", "négy", "öt", "hat")
 
 /** Az utasítás úgy, ahogy a „300 méter múlva” vagy a „most” után folytatódik. */
-private fun instruction(m: Maneuver, pickup: Boolean): String = when (m.action) {
+private fun instruction(m: Maneuver, goal: String): String = when (m.action) {
     Action.STRAIGHT -> "haladj tovább egyenesen"
     Action.SLIGHT_LEFT -> "tarts enyhén balra"
     Action.LEFT -> "fordulj balra"
@@ -34,7 +34,7 @@ private fun instruction(m: Maneuver, pickup: Boolean): String = when (m.action) 
         ?: "hajts be a körforgalomba"
     Action.U_TURN -> "fordulj vissza"
     Action.FERRY -> "szállj fel a kompra"
-    Action.ARRIVE -> if (pickup) "megérkezel a felvétel helyére" else "megérkezel a lerakodás helyére"
+    Action.ARRIVE -> "megérkezel $goal"
     Action.PARKING, Action.REST_AREA -> "megérkezel a betervezett pihenőhöz"
 }
 
@@ -42,7 +42,7 @@ private fun nowText(m: Maneuver): String? = when (m.action) {
     Action.ARRIVE -> null // A telephelyre érve külön szólunk.
     Action.PARKING, Action.REST_AREA -> "Itt a betervezett pihenő"
     Action.ROUNDABOUT -> ORDINALS.getOrNull(m.exitNumber - 1)?.let { "Körforgalom, $it kijárat" } ?: "Körforgalom"
-    else -> "Most " + instruction(m, false)
+    else -> "Most " + instruction(m, "")
 }
 
 /** „Sorolj a két jobb oldali sáv egyikébe”; null, ha nem mondható el egyszerűen. */
@@ -96,8 +96,11 @@ class VoiceGuide {
     private var distance = 0.0
     private var stage = Stage.NEW
 
-    /** Minden telemetria-keretnél hívandó; amit visszaad, azt egyszer kell kimondani. */
-    fun update(current: Route?, guidance: Guidance?, speedKmh: Double, pickup: Boolean): Phrase? {
+    /**
+     * Minden telemetria-keretnél hívandó; amit visszaad, azt egyszer kell kimondani.
+     * @param goal hová érkezünk: „a lerakodás helyére”
+     */
+    fun update(current: Route?, guidance: Guidance?, speedKmh: Double, goal: String): Phrase? {
         if (current == null || guidance == null) {
             route = null
             maneuver = null
@@ -118,7 +121,7 @@ class VoiceGuide {
         val nowAt = (speed * 5 + 15).coerceIn(40.0, 150.0)
         val prepareAt = (speed * 24).coerceIn(250.0, 700.0)
         val then = guidance.then?.takeIf { it.at - next.at <= (speed * 7).coerceIn(60.0, 150.0) }
-        val after = then?.let { ", utána " + instruction(it, pickup) }.orEmpty()
+        val after = then?.let { ", utána " + instruction(it, goal) }.orEmpty()
         return when {
             stage != Stage.DONE && distance <= nowAt -> {
                 stage = Stage.DONE
@@ -128,7 +131,7 @@ class VoiceGuide {
             stage == Stage.NEW && distance <= prepareAt && distance > nowAt * 1.6 -> {
                 stage = Stage.PREPARED
                 val lanes = if (next.needsLane) laneText(next.lanes)?.let { " $it." }.orEmpty() else ""
-                Phrase("${spokenDistance(distance)} múlva ${instruction(next, pickup)}$after.$lanes")
+                Phrase("${spokenDistance(distance)} múlva ${instruction(next, goal)}$after.$lanes")
             }
             else -> null
         }

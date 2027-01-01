@@ -19,6 +19,13 @@ private const val REPLAN_MILLIS = 4000L
 private const val OFF_ROUTE_FRAMES = 30
 private const val ARRIVED_WITHIN = 60.0
 
+/** Választott célnál az útvonal végétől, illetve magától a ponttól ennyire már megérkeztünk. */
+private const val GOAL_REACHED = 40.0
+private const val GOAL_TOUCHED = 20.0
+
+/** Ennyire eltávolodva a választott cél magától törlődik, és jöhet újra a fuvar. */
+private const val GOAL_LEFT = 300.0
+
 /** A pihenő ekkora körzetében (a parkolón belül) nem tervezünk újra. */
 private const val STOP_AREA = 150.0
 private const val STOP_RETRY_MILLIS = 60_000L
@@ -32,6 +39,16 @@ class Navigator(context: Context, private val scope: CoroutineScope) {
     /** Az úthálózat; a térkép közeli nézete is ebből rajzol. */
     var graph by mutableStateOf<RoadGraph?>(null)
         private set
+    private val placesFile = BridgeFile(context, "places.bin")
+
+    /** Szervizek, garázsok, kutak és más választható célok. */
+    var places by mutableStateOf<List<Place>>(emptyList())
+        private set
+
+    /** A felhasználó által választott cél; amíg van, elsőbbsége van a fuvarral szemben. */
+    var destination by mutableStateOf<Destination?>(null)
+        private set
+    private var goal: Goal? = null
     private val signsFile = BridgeFile(context, "signs3.bin")
 
     /** Jelzőlámpák, vasúti átjárók, parkolók és pihenőhelyek. */
@@ -131,6 +148,20 @@ class Navigator(context: Context, private val scope: CoroutineScope) {
         }
     }
 
+    suspend fun loadPlaces(host: String) {
+        if (host.isBlank()) return
+        while (places.isEmpty()) {
+            places = withContext(Dispatchers.IO) { placesFile.fetch(host) { readPlaces(it) } }.orEmpty()
+            if (places.isEmpty()) delay(30_000)
+        }
+    }
+
+    /** Ide vezessen; null: vissza a fuvarhoz. */
+    fun goTo(wanted: Destination?) {
+        destination = wanted
+        arrived = false
+    }
+
     private fun updateSigns(network: RoadGraph, telemetry: Telemetry) {
         val known = signs ?: return
         // Másodpercenként négyszer bőven elég.
@@ -157,6 +188,7 @@ class Navigator(context: Context, private val scope: CoroutineScope) {
         guidance = null
         plannedFor = null
         company = null
+        goal = null
         searchingStop?.cancel()
         nextStop = null
         restDistance = null
@@ -175,23 +207,54 @@ class Navigator(context: Context, private val scope: CoroutineScope) {
     }
 
     private fun updateRoute(network: RoadGraph, telemetry: Telemetry, cities: List<City>) {
-        val wanted = jobs.target(telemetry)
+        val job = jobs.target(telemetry)
+        val custom = destination
+        val wanted = if (custom != null) JobTarget(false, "", "", "", custom) else job
         target = wanted
-        val city = wanted?.let { findCity(cities, it.city) }
+        val city = if (custom != null) City(custom.name, custom.x, custom.z) else job?.let { findCity(cities, it.city) }
         if (wanted == null || city == null) {
             clear()
             arrived = false
             // Útvonal nélkül csak figyelmeztetni tudunk.
             restNeed = advisor.need(telemetry.restMinutes, 0.0)
-            status = if (wanted == null || cities.isEmpty()) null else "Ismeretlen város: ${wanted.city}"
+            status = when {
+                wanted != null && cities.isNotEmpty() -> "Ismeretlen város: ${wanted.city}"
+                wanted == null && telemetry.routeMeters > 1000 -> "A játékban beállított célt itt a 📍 gombbal add meg"
+                else -> null
+            }
             return
         }
         if (wanted != plannedFor) {
             clear()
-            delivery = jobs.delivery(telemetry)
-            deliveryCity = findCity(cities, telemetry.destinationCity)
             plannedFor = wanted
-            company = findCompany(network.companies, wanted, city)
+            if (custom != null) {
+                goal = network.goalAt(custom.x, custom.z)
+            } else {
+                delivery = jobs.delivery(telemetry)
+                deliveryCity = findCity(cities, telemetry.destinationCity)
+                company = findCompany(network.companies, wanted, city)
+            }
+        }
+        if (custom != null) {
+            val end = goal
+            if (end == null) {
+                status = "A kijelölt pont közelében nincs út"
+                return
+            }
+            if (reached(end, telemetry)) {
+                if (end.distance(telemetry.x, telemetry.z) > GOAL_LEFT && hypot(end.x - telemetry.x, end.z - telemetry.z) > GOAL_LEFT) {
+                    goTo(null)
+                    return
+                }
+                planning?.cancel()
+                route = null
+                guidance = null
+                restDistance = null
+                restNeed = advisor.need(telemetry.restMinutes, 0.0)
+                status = "Megérkeztél"
+                arrived = true
+                return
+            }
         }
         val site = company
         if (site != null && network.distanceTo(site, telemetry.x, telemetry.z) < ARRIVED_WITHIN) {
@@ -225,9 +288,18 @@ class Navigator(context: Context, private val scope: CoroutineScope) {
         if (System.currentTimeMillis() - plannedAt >= REPLAN_MILLIS) plan(network, telemetry, city)
     }
 
+    /** Odaértünk-e a választott célhoz; az érkezés után végig igaz marad. */
+    private fun reached(end: Goal, telemetry: Telemetry): Boolean {
+        if (arrived || hypot(end.x - telemetry.x, end.z - telemetry.z) < GOAL_TOUCHED) return true
+        val current = route ?: return false
+        return offFrames == 0 && along > 0 && current.along.last() - along < GOAL_REACHED
+    }
+
     /** A fuvar végéig hátralévő vezetési idő; null, ha nem tudható. */
     private fun minutesToFinish(current: Route, telemetry: Telemetry, wanted: JobTarget): Double? {
         val here = driveMinutes(current.along.last() - along, telemetry)
+        // Választott célnál a játék ideje másik útra vonatkozhat.
+        if (wanted.custom != null) return here
         if (wanted.pickup) return deliveryLength?.let { here + driveMinutes(it, telemetry) }
         return if (telemetry.routeSeconds > 60) telemetry.routeSeconds / 60 else here
     }
@@ -275,6 +347,7 @@ class Navigator(context: Context, private val scope: CoroutineScope) {
         if (route == null) status = "Útvonal tervezése…"
         planning = scope.launch {
             val site = company
+            val point = goal
             val withRest = restNeed == RestNeed.PLAN
             val skipped = skippedStops.toSet()
             val last = delivery
@@ -283,13 +356,13 @@ class Navigator(context: Context, private val scope: CoroutineScope) {
             val plan = withContext(Dispatchers.Default) {
                 val t = telemetry
                 val gate = site?.let { network.route(t.x, t.z, t.heading, it) }
-                val direct = gate ?: network.route(t.x, t.z, t.heading, city.x, city.z)
+                val direct = gate ?: if (point != null) network.route(t.x, t.z, t.heading, point) else network.route(t.x, t.z, t.heading, city.x, city.z)
                 val stop = direct?.let { network.stopAhead(it, 0.0, skipped, wide = withRest) }
                 val goals = if (gate != null) site.gates else null
                 val goalX = if (gate != null) site.x else city.x
                 val goalZ = if (gate != null) site.z else city.z
                 val via = if (withRest && stop != null) {
-                    network.routeVia(t.x, t.z, t.heading, stop.stop, goalX, goalZ, goals)
+                    network.routeVia(t.x, t.z, t.heading, stop.stop, goalX, goalZ, goals, point)
                 } else {
                     null
                 }
@@ -300,7 +373,7 @@ class Navigator(context: Context, private val scope: CoroutineScope) {
                     null
                 }
                 coroutineContext.ensureActive()
-                Plan(via ?: direct, gate != null, stop, length)
+                Plan(via ?: direct, gate != null || point != null, stop, length)
             }
             val result = plan.route
             plannedAt = System.currentTimeMillis()

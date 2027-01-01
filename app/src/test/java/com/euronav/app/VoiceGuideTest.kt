@@ -11,7 +11,7 @@ class VoiceGuideTest {
         val said = ArrayList<Pair<Int, String>>()
         var at = from
         while (at < to) {
-            guide.update(r, guidance(r.maneuvers, at), kmh, false)?.let { said.add(at.toInt() to it.text) }
+            guide.update(r, guidance(r.maneuvers, at), kmh, "a lerakodás helyére")?.let { said.add(at.toInt() to it.text) }
             at += kmh / 3.6 / 20
         }
         return said

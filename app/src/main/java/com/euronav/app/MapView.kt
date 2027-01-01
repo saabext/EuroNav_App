@@ -2,6 +2,7 @@ package com.euronav.app
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -29,7 +30,9 @@ import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -44,6 +47,9 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 private const val MAX_TILES = 100
+
+/** Eddig a nézetig (méter/dp) látszanak a választható célok ikonjai. */
+private const val PLACES_UNTIL = 4.5
 
 /** Eddig a nézetig (méter/dp) látszanak az ikonok; a gyors haladás tág nézete 4 méter/dp. */
 private fun visibleUntil(kind: SignKind): Double = when (kind) {
@@ -67,12 +73,18 @@ fun MapView(
     freeView: FreeView?,
     onFreeView: (FreeView) -> Unit,
     onZoomBy: (Float) -> Unit,
+    places: List<Place>,
+    destination: Destination?,
+    /** Hosszú nyomás a térkép egy pontján. */
+    onMark: (Double, Double) -> Unit,
 ) {
     val colors = palette(night)
     // A mozdulatfigyelő nem indul újra minden kerettel, ezért a friss értékeket így éri el.
     val currentTelemetry by rememberUpdatedState(telemetry)
     val currentView by rememberUpdatedState(freeView)
     val currentScale by rememberUpdatedState(unitsPerDp)
+    val currentPlaces by rememberUpdatedState(places)
+    val currentMark by rememberUpdatedState(onMark)
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
@@ -101,6 +113,21 @@ fun MapView(
                     last = next
                     onFreeView(next)
                 }
+            }
+            .pointerInput(Unit) {
+                detectTapGestures(onLongPress = { at ->
+                    val view = Perspective(size.width.toFloat(), size.height.toFloat())
+                    val (right, forward) = view.groundAt(at.x, at.y) ?: return@detectTapGestures
+                    val scale = currentScale / density
+                    val eye = currentView ?: currentTelemetry.let { FreeView(it.x, it.z, it.heading) }
+                    val x = eye.x + (right * cos(eye.bearing) + forward * sin(eye.bearing)) * scale
+                    val z = eye.z + (right * sin(eye.bearing) - forward * cos(eye.bearing)) * scale
+                    // Ikonra (vagy közvetlenül mellé) nyomva maga a hely a cél; az ikon a helye fölött áll.
+                    val near = currentPlaces.takeIf { currentScale <= PLACES_UNTIL }.orEmpty()
+                        .minByOrNull { hypot(it.x - x, it.z - z) }
+                        ?.takeIf { hypot(it.x - x, it.z - z) < 36 * currentScale / view.scale(forward) }
+                    currentMark(near?.x ?: x, near?.z ?: z)
+                })
             },
         contentAlignment = Alignment.Center,
     ) {
@@ -260,6 +287,27 @@ fun MapView(
                     }
                 }
 
+            fun onScreen(x: Double, z: Double): Pair<Float, Float>? {
+                val dx = (x - centerX) / unitsPerPx
+                val dz = (z - centerZ) / unitsPerPx
+                val right = (dx * cos(bearing) + dz * sin(bearing)).toFloat()
+                val forward = (dx * sin(bearing) - dz * cos(bearing)).toFloat()
+                return if (view.isVisible(right, forward, 20f * density)) right to forward else null
+            }
+            if (unitsPerDp <= PLACES_UNTIL) {
+                places.filter { abs(it.x - centerX) < reach && abs(it.z - centerZ) < reach }
+                    .filter { it.kind != PlaceKind.FUEL || unitsPerDp <= 2.0 }
+                    .mapNotNull { place -> onScreen(place.x, place.z)?.let { place.kind to it } }
+                    .sortedByDescending { it.second.second }
+                    .forEach { (kind, at) ->
+                        val size = density * (view.scale(at.second) * 1.15f).coerceIn(0.5f, 1.15f)
+                        placeBadge(Offset(view.screenX(at.first, at.second), view.screenY(at.second) - 13f * size), 13f * size, kind.symbol)
+                    }
+            }
+            destination?.let { onScreen(it.x, it.z) }?.let { (right, forward) ->
+                destinationPin(Offset(view.screenX(right, forward), view.screenY(forward)), density)
+            }
+
             // Pára a horizont felé: elfedi a térkép szélét, és mélységet ad.
             val haze = if (night) Color(0xFF0B1120) else Color(0xFFA7B6CF)
             drawRect(
@@ -272,6 +320,34 @@ fun MapView(
             )
         }
     }
+}
+
+/** Szerviz, garázs, kút és társaik: fehér korongon a jelük. */
+private fun DrawScope.placeBadge(center: Offset, radius: Float, symbol: String) {
+    drawCircle(Color(0xFF1558C0), radius, center)
+    drawCircle(Color.White, radius * 0.86f, center)
+    drawIntoCanvas {
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = radius * 1.05f
+            textAlign = android.graphics.Paint.Align.CENTER
+        }
+        it.nativeCanvas.drawText(symbol, center.x, center.y - (paint.ascent() + paint.descent()) / 2, paint)
+    }
+}
+
+/** Piros gombostű, a hegye a célon. */
+private fun DrawScope.destinationPin(tip: Offset, density: Float) {
+    val radius = 13f * density
+    val head = Offset(tip.x, tip.y - 32f * density)
+    val needle = Path().apply {
+        moveTo(tip.x, tip.y)
+        lineTo(head.x - radius * 0.9f, head.y + radius * 0.45f)
+        lineTo(head.x + radius * 0.9f, head.y + radius * 0.45f)
+        close()
+    }
+    drawPath(needle, Color(0xFFD92D27))
+    drawCircle(Color(0xFFD92D27), radius, head)
+    drawCircle(Color.White, radius * 0.42f, head)
 }
 
 /** A térképképek alapszíne; ez látszik, amíg nincs csempe. */

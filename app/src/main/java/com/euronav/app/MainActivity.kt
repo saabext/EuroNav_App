@@ -89,6 +89,9 @@ private fun App() {
     suspend fun warn(text: String, urgent: Boolean = false) {
         if (voice != VoiceMode.MUTE && !speaker.say(Phrase(text, urgent))) beep()
     }
+    var showPicker by remember { mutableStateOf(false) }
+    // A térképen kijelölt pont, amíg a felhasználó meg nem erősíti.
+    var marked by remember { mutableStateOf<Destination?>(null) }
     val client = remember {
         BridgeClient(
             onFrame = {
@@ -102,7 +105,7 @@ private fun App() {
                 navigator.update(it, tiles.cities)
                 if (!it.paused) {
                     val phrase = voiceGuide.update(
-                        navigator.route, navigator.guidance, it.speedKmh, navigator.target?.pickup == true,
+                        navigator.route, navigator.guidance, it.speedKmh, navigator.target?.spoken.orEmpty(),
                     )
                     if (phrase != null && voice == VoiceMode.ALL) speaker.say(phrase)
                 }
@@ -148,6 +151,7 @@ private fun App() {
     LaunchedEffect(host) { navigator.load(host) }
     LaunchedEffect(host) { details.load(host) }
     LaunchedEffect(host) { navigator.loadSigns(host) }
+    LaunchedEffect(host) { navigator.loadPlaces(host) }
 
     // Kameránként egyszer szól; ha a közelében is gyorsan hajtunk, még egyszer.
     val camera = navigator.cameraDistance.takeIf { link == Link.LIVE }
@@ -209,6 +213,12 @@ private fun App() {
                 unitsPerDp = (unitsPerDp * 1.4).coerceAtMost(WIDEST_ZOOM)
             },
             onSettings = { showSettings = true },
+            onDestination = { showPicker = true },
+            marked = marked,
+            onMark = { x, z ->
+                val kind = navigator.places.firstOrNull { it.x == x && it.z == z }?.kind
+                marked = Destination(destinationName(kind?.label ?: "Kijelölt pont", tiles.cities, x, z), x, z)
+            },
             voice = voice,
             onVoice = {
                 voice = VoiceMode.entries[(voice.ordinal + 1) % VoiceMode.entries.size]
@@ -228,6 +238,34 @@ private fun App() {
                 manualZoom = false
             },
         )
+        if (showPicker) {
+            DestinationPicker(
+                telemetry = telemetry,
+                navigator = navigator,
+                cities = tiles.cities,
+                onPick = {
+                    navigator.goTo(it)
+                    showPicker = false
+                    freeView = null
+                },
+                onDismiss = { showPicker = false },
+            )
+        }
+        marked?.let { point ->
+            AlertDialog(
+                onDismissRequest = { marked = null },
+                title = { Text("Ide navigáljak?") },
+                text = { Text(point.name) },
+                confirmButton = {
+                    TextButton(onClick = {
+                        navigator.goTo(point)
+                        marked = null
+                        freeView = null
+                    }) { Text("Indulás") }
+                },
+                dismissButton = { TextButton(onClick = { marked = null }) { Text("Mégse") } },
+            )
+        }
         if (showSettings) {
             SettingsDialog(
                 host = host,

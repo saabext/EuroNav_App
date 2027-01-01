@@ -65,6 +65,18 @@ private const val FLAG_FERRY: Byte = 1
 private const val FLAG_U_TURN: Byte = 2
 private const val EXIT_SEARCH = 40
 
+/** Ennyivel messzebbi sáv is ugyanahhoz az úthoz tartozik. */
+private const val GOAL_LANES = 8.0
+
+/** Egy él közbenső pontja, ahol az útvonal véget ér; [before]: odáig az él hossza. */
+internal class GoalEnd(val edge: Int, val segment: Int, val x: Float, val z: Float, val before: Double)
+
+/** Tetszőleges pont: a hozzá legközelebbi sávok bármelyikén célba lehet érni. */
+class Goal internal constructor(val x: Double, val z: Double, internal val ends: List<GoalEnd>) {
+    /** Légvonalban mennyire vagyunk az útvonal lehetséges végpontjaitól. */
+    fun distance(x: Double, z: Double): Double = ends.minOf { hypot(it.x - x, it.z - z) }
+}
+
 /** A `route4.bin` sávszintű, irányított úthálózat és az útvonalkeresés rajta (A*). */
 class RoadGraph private constructor(
     private val vertexX: FloatArray,
@@ -252,6 +264,46 @@ class RoadGraph private constructor(
         return best.takeIf { it <= limit }
     }
 
+    /** A ponthoz legközelebbi, a fő hálózatban lévő sávok; null, ha másfél kilométeren belül nincs út. */
+    fun goalAt(x: Double, z: Double): Goal? {
+        for (radius in listOf(50.0, 200.0, 600.0, 1500.0)) {
+            val best = HashMap<Int, Pair<Double, GoalEnd>>()
+            for (cx in floor((x - radius) / CELL).toInt()..floor((x + radius) / CELL).toInt()) {
+                for (cz in floor((z - radius) / CELL).toInt()..floor((z + radius) / CELL).toInt()) {
+                    val list = cells[key(cx, cz)] ?: continue
+                    for (n in 0 until list.size) {
+                        val e = list[n]
+                        if (e in best || flags[e] != 0.toByte()) continue
+                        if (main[from[e]] != 1.toByte() || main[to[e]] != 1.toByte()) continue
+                        var before = 0.0
+                        var nearest = radius
+                        for (i in 0 until pointCount(e) - 1) {
+                            val ax = px(e, i).toDouble()
+                            val az = pz(e, i).toDouble()
+                            val dx = px(e, i + 1) - ax
+                            val dz = pz(e, i + 1) - az
+                            val len = hypot(dx, dz)
+                            if (len == 0.0) continue
+                            val t = (((x - ax) * dx + (z - az) * dz) / (len * len)).coerceIn(0.0, 1.0)
+                            val sx = ax + t * dx
+                            val sz = az + t * dz
+                            val off = hypot(x - sx, z - sz)
+                            if (off <= nearest) {
+                                nearest = off
+                                best[e] = off to GoalEnd(e, i, sx.toFloat(), sz.toFloat(), before + t * len)
+                            }
+                            before += len
+                        }
+                    }
+                }
+            }
+            val closest = best.values.minOfOrNull { it.first } ?: continue
+            // A szomszédos és a szembejövő sáv is jó; az osztott pálya túloldala már nem.
+            return Goal(x, z, best.values.filter { it.first <= closest + GOAL_LANES }.map { it.second })
+        }
+        return null
+    }
+
     /** Útvonal a cég kapujáig. */
     fun route(x: Double, z: Double, heading: Double, company: Company): Route? =
         if (company.gates.isEmpty()) null else route(x, z, heading, company.x, company.z, company.gates)
@@ -273,17 +325,58 @@ class RoadGraph private constructor(
         goalX: Double,
         goalZ: Double,
         gates: IntArray? = null,
+        goal: Goal? = null,
     ): Route? {
         // Előbb a saját sávunkból; telephelyről vagy zsákutcából tágabb körben, végül bármely irányban.
         val attempts = listOf(SNAP_NEAR to false, SNAP_FAR to false, SNAP_FAR to true, SNAP_YARD to true)
         for ((radius, anyDirection) in attempts) {
             val sources = starts(x, z, heading, radius, anyDirection)
-            if (sources.isNotEmpty()) search(sources, goalX, goalZ, gates)?.let { return it }
+            if (sources.isNotEmpty()) search(sources, goalX, goalZ, gates, goal)?.let { return it }
         }
         return null
     }
 
-    private fun search(sources: List<Start>, goalX: Double, goalZ: Double, gates: IntArray?): Route? {
+    /** Útvonal egy tetszőleges pontig. */
+    fun route(x: Double, z: Double, heading: Double, goal: Goal): Route? = route(x, z, heading, goal.x, goal.z, null, goal)
+
+    /** Ha a cél ugyanazon az élen van előttünk, nem kell keresni. */
+    private fun direct(sources: List<Start>, goal: Goal): Route? {
+        var best: Route? = null
+        for (s in sources) for (g in goal.ends) {
+            if (s.edge != g.edge || g.segment < s.segment) continue
+            if (g.segment == s.segment) {
+                val ax = px(s.edge, s.segment)
+                val az = pz(s.edge, s.segment)
+                if (hypot(g.x - ax, g.z - az) <= hypot(s.x - ax, s.z - az)) continue
+            }
+            val points = FloatList()
+            points.add(s.x, s.z)
+            for (i in s.segment + 1..g.segment) points.add(px(s.edge, i), pz(s.edge, i))
+            points.add(g.x, g.z)
+            val array = points.toArray()
+            val plain = Route(array, BooleanArray(array.size / 2 - 1), 0.0)
+            val length = plain.along.last()
+            if (length < (best?.length ?: Double.MAX_VALUE)) {
+                best = Route(
+                    array, plain.ferry, length, listOf(Maneuver(Action.ARRIVE, length)),
+                    intArrayOf(s.vertex), intArrayOf(array.size / 2 - 1),
+                )
+            }
+        }
+        return best
+    }
+
+    private fun search(
+        sources: List<Start>,
+        goalX: Double,
+        goalZ: Double,
+        gateList: IntArray?,
+        goal: Goal? = null,
+    ): Route? {
+        if (goal != null) direct(sources, goal)?.let { return it }
+        // Tetszőleges pontnál a célhoz vezető élek kezdetéig keresünk, majd hozzávesszük az él elejét.
+        val endAt = goal?.ends?.groupBy { from[it.edge] }?.mapValues { (_, ends) -> ends.minBy { it.before } }
+        val gates = endAt?.keys?.toIntArray() ?: gateList
         // A becslés alsó korlát marad, ha a sugár lefedi az összes célcsúcsot.
         val radius = gates?.maxOf { hypot(vertexX[it] - goalX, vertexZ[it] - goalZ) }
             ?: goalRadius(goalX, goalZ) ?: return null
@@ -310,13 +403,13 @@ class RoadGraph private constructor(
                 queue.add(distance[v] + heuristic(v), v)
             }
         }
-        var goal = -1
+        var reached = -1
         while (!queue.isEmpty) {
             val v = queue.poll()
             if (done[v]) continue
             done[v] = true
             if (isGoal(v)) {
-                goal = v
+                reached = v
                 break
             }
             for (n in outStart[v] until outStart[v + 1]) {
@@ -330,16 +423,17 @@ class RoadGraph private constructor(
                 }
             }
         }
-        if (goal < 0) return null
+        if (reached < 0) return null
 
         val path = ArrayList<Int>()
-        var v = goal
+        var v = reached
         while (previous[v] >= 0) {
             path.add(previous[v])
             v = from[previous[v]]
         }
         path.reverse()
         val start = sources[-2 - previous[v]]
+        val end = endAt?.get(reached)
 
         val points = FloatList()
         val ferry = ArrayList<Boolean>()
@@ -358,10 +452,20 @@ class RoadGraph private constructor(
             append(e, 1)
         }
         startsAt[path.size] = ferry.size
-        val plain = Route(points.toArray(), ferry.toBooleanArray(), distance[goal].toDouble())
+        // A cél élének csak az eleje kell; a kanyar, amellyel ráfordulunk, így is bekerül az utasítások közé.
+        val whole = if (end == null) path else path + end.edge
+        if (end != null) {
+            for (i in 1..end.segment) {
+                points.add(px(end.edge, i), pz(end.edge, i))
+                ferry.add(false)
+            }
+            points.add(end.x, end.z)
+            ferry.add(false)
+        }
+        val plain = Route(points.toArray(), ferry.toBooleanArray(), distance[reached] + (end?.before ?: 0.0))
         val vertices = IntArray(path.size + 1) { if (it == 0) start.vertex else to[path[it - 1]] }
         return Route(
-            plain.points, plain.ferry, plain.length, maneuvers(path, startsAt, plain.along), vertices, startsAt,
+            plain.points, plain.ferry, plain.length, maneuvers(whole, startsAt, plain.along), vertices, startsAt,
         )
     }
 
@@ -380,9 +484,10 @@ class RoadGraph private constructor(
         goalX: Double,
         goalZ: Double,
         gates: IntArray?,
+        goal: Goal? = null,
     ): Route? {
         val first = route(x, z, heading, stop.x, stop.z, stop.gates) ?: return null
-        val second = search(listOf(startAt(first.vertices.last())), goalX, goalZ, gates) ?: return null
+        val second = search(listOf(startAt(first.vertices.last())), goalX, goalZ, gates, goal) ?: return null
         val offset = first.along.last()
         val points = first.size - 1
         return Route(
@@ -524,7 +629,9 @@ class RoadGraph private constructor(
             }
             i += passed
         }
-        result.add(Maneuver(Action.ARRIVE, along.last()))
+        val arrival = along.last()
+        result.removeAll { it.at > arrival }
+        result.add(Maneuver(Action.ARRIVE, arrival))
         return result
     }
 

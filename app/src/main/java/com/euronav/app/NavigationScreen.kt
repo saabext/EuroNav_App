@@ -53,6 +53,9 @@ fun NavigationScreen(
     onZoomIn: () -> Unit,
     onZoomOut: () -> Unit,
     onSettings: () -> Unit,
+    onDestination: () -> Unit,
+    marked: Destination?,
+    onMark: (Double, Double) -> Unit,
     voice: VoiceMode,
     onVoice: () -> Unit,
     freeView: FreeView?,
@@ -65,7 +68,7 @@ fun NavigationScreen(
     val connected = link == Link.LIVE
     var showJob by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxSize()) {
-        MapView(telemetry, tiles, details, navigator.graph, navigator.signs, navigator.route, navigator.segment, night, unitsPerDp, freeView, onFreeView, onZoomBy)
+        MapView(telemetry, tiles, details, navigator.graph, navigator.signs, navigator.route, navigator.segment, night, unitsPerDp, freeView, onFreeView, onZoomBy, navigator.places, marked ?: navigator.destination, onMark)
 
         Box(Modifier.fillMaxSize().safeDrawingPadding().padding(12.dp)) {
             val place = remember(tiles.cities, telemetry.x, telemetry.z) {
@@ -90,10 +93,11 @@ fun NavigationScreen(
 
             Column(
                 modifier = Modifier.align(Alignment.CenterEnd),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 RoundButton("+", "Nagyítás", colors, onZoomIn)
                 RoundButton("−", "Kicsinyítés", colors, onZoomOut)
+                RoundButton("📍", "Cél kiválasztása", colors, onDestination)
                 RoundButton("📦", "Fuvar adatai", colors) { showJob = !showJob }
                 RoundButton(voice.symbol, "Hang: ${voice.label}", colors, onVoice)
                 RoundButton("⚙", "Beállítások", colors, onSettings)

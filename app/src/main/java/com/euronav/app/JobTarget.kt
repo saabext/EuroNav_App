@@ -12,10 +12,17 @@ data class JobTarget(
     val city: String,
     val company: String,
     val companyId: String,
+    /** Nem fuvar, hanem a felhasználó által választott cél. */
+    val custom: Destination? = null,
 ) {
     val label: String
-        get() = (if (pickup) "Felvétel: " else "Lerakodás: ") +
-            listOf(company, city).filter { it.isNotBlank() }.joinToString(" · ")
+        get() = custom?.let { "Cél: ${it.name}" }
+            ?: ((if (pickup) "Felvétel: " else "Lerakodás: ") +
+                listOf(company, city).filter { it.isNotBlank() }.joinToString(" · "))
+
+    /** Ahogy a hangos navigáció mondja: „megérkezel …”. */
+    val spoken: String
+        get() = if (custom != null) "a célodhoz" else if (pickup) "a felvétel helyére" else "a lerakodás helyére"
 }
 
 /** Követi, hogy az aktuális fuvar rakományát felvettük-e már. */
