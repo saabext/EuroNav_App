@@ -1,0 +1,79 @@
+name: Build Mac map exporter
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, mac-hid ]
+    paths: [ 'mac/terkep/**', 'tools/**', '.github/workflows/mac-terkep.yml' ]
+
+permissions:
+  contents: read
+
+jobs:
+  exporter:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq mono-devel libnewtonsoft-json5.0-cil
+          bash tools/exporter/build.sh export
+          rm export/libdeflate.dll
+      - uses: actions/upload-artifact@v4
+        with:
+          name: exporter
+          path: export
+          retention-days: 1
+
+  package:
+    needs: exporter
+    # Intel Mac, macOS 15 (Sequoia)
+    runs-on: macos-15-intel
+    timeout-minutes: 40
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '11.0'
+      PYTHON_URL: https://github.com/astral-sh/python-build-standalone/releases/download/20241016/cpython-3.12.7%2B20241016-x86_64-apple-darwin-install_only_stripped.tar.gz
+      MONO_URL: https://download.mono-project.com/archive/6.12.0/macos-10-universal/MonoFramework-MDK-6.12.0.206.macos10.xamarin.universal.pkg
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: exporter
+          path: csomag/program/export
+      - name: Build libdeflate with GDeflate support
+        run: |
+          git clone -q https://github.com/NVIDIA/libdeflate "$RUNNER_TEMP/deflate"
+          cd "$RUNNER_TEMP/deflate"
+          git checkout -q 8ba9502fb30d2bf728592d121f0d402e40c8cb05
+          make -j4 libdeflate.dylib
+          cp -L libdeflate.dylib "$GITHUB_WORKSPACE/csomag/program/export/libdeflate.dylib"
+          cp COPYING "$GITHUB_WORKSPACE/csomag/program/export/LICENSE-libdeflate.txt"
+          codesign --force --sign - "$GITHUB_WORKSPACE/csomag/program/export/libdeflate.dylib"
+          file "$GITHUB_WORKSPACE/csomag/program/export/libdeflate.dylib"
+      - name: Assemble
+        run: |
+          curl -fsSL "$PYTHON_URL" | tar xz -C csomag/program
+          csomag/program/python/bin/python3 --version
+          mkdir -p csomag/program/graph
+          cp tools/graph/*.py csomag/program/graph/
+          cp mac/terkep/terkep.sh mac/terkep/OLVASS-EL.txt csomag/
+      - name: GDeflate round trip
+        run: csomag/program/python/bin/python3 mac/terkep/gdeflate_proba.py csomag/program/export/libdeflate.dylib
+      - name: Install Mono
+        run: |
+          curl -fsSL "$MONO_URL" -o "$RUNNER_TEMP/mono.pkg"
+          pkgutil --check-signature "$RUNNER_TEMP/mono.pkg" | head -3
+          sudo installer -pkg "$RUNNER_TEMP/mono.pkg" -target /
+          /Library/Frameworks/Mono.framework/Versions/Current/Commands/mono --version | head -1
+      - name: Test
+        run: |
+          # Olyan állapotból, ahogy a letöltött és kicsomagolt zip érkezik.
+          cp -RL csomag "$RUNNER_TEMP/letoltve"
+          find "$RUNNER_TEMP/letoltve" -type f -exec chmod a-x {} +
+          xattr -rw com.apple.quarantine '0081;00000000;Safari;' "$RUNNER_TEMP/letoltve"
+          cp -R csomag/program/python "$RUNNER_TEMP/python"
+          LANG=hu_HU.UTF-8 TESZT_PYTHON="$RUNNER_TEMP/python/bin/python3" /bin/bash mac/terkep/teszt.sh "$RUNNER_TEMP/letoltve" "$RUNNER_TEMP/teszt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EuroNav-Mac-terkep
+          path: csomag

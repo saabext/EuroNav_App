@@ -1,0 +1,26 @@
+EuroNav: saját térkép készítése Macen
+=====================================
+
+A telepített ETS2-ből készíti el a térképet, pontosan azokkal a DLC-kkel, amelyek megvannak.
+A játékot csak olvassa, az internetre nem küld semmit.
+
+ELŐKÉSZÜLET (csak egyszer)
+Telepítsd a Mono nevű ingyenes programot: https://www.mono-project.com/download/stable/
+
+FUTTATÁS
+1. Lépj ki az ETS2-ből, és dugd töltőre a gépet.
+2. Csomagold ki a zipet, és nyisd meg a Terminált (Cmd+szóköz, majd: Terminal).
+3. Írd be: bash
+   Tegyél utána egy szóközt, húzd az ablakba a terkep.sh fájlt, és nyomj Entert.
+4. Várd meg a KÉSZ feliratot. Ez akár egy óra is lehet; a Terminált addig ne zárd be, a fedelet ne hajtsd le.
+
+UTÁNA
+- Az új térkép magától a helyére kerül, a régi egy tiles-regi-... mappában marad.
+- Az Android-telefonon: Beállítások > Alkalmazások > EuroNav > Tárhely > Gyorsítótár törlése.
+- Ellenőrzésre küldd el az EuroNav mappából: EuroNav-terkep-ellenorzes.zip
+  (Finderben Cmd+Shift+H, majd EuroNav.)
+
+HA MEGÁLL
+A mostani térkép ilyenkor érintetlen marad. Küldd el: EuroNav/terkep-naplo.txt
+
+Nagyobb játékfrissítés vagy új térkép-DLC után futtasd le újra.

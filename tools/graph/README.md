@@ -13,3 +13,5 @@ Célpontok: `python3 places.py` (`Overlays.json`, `graph.pkl`) → `places.bin`.
 Cégikonok: a `tools/exporter` `--logok` kapcsolóval a telepített cégcserélő modból írja a `logos.bin`-t (gzip, big-endian: 'ENLO', verzió, darab; név, hossz, PNG), és a térképképekről eltünteti a gyári logókat.
 
 Éles közeli nézet: a `tools/exporter` kapcsoló nélkül a `map.bin`-t írja a `Tiles` mappába (területek, csomópontok, utak, táblák; formátum: `MapShapes.cs`).
+
+Macen mindezt a `mac/terkep/terkep.sh` végzi el egyben; a csomagot a „Build Mac map exporter” fordítás készíti. A térképképeket is az exportáló rajzolja: `--terkep=mappa [--szint=8]` (képek, `TileMapInfo.json`, `Cities.json`, `Overlays.json`, `map.bin`, `logos.bin`). Próbához mesterséges játékmappa: `tools/exporter/teszt/minijatek.py`.

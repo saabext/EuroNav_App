@@ -30,7 +30,7 @@ namespace EuroNavExport
             {
                 Console.OutputEncoding = Encoding.UTF8;
                 // Alapból a közeli nézet alakzatait írja ki; a cégcserélő mod ikonjaihoz: --logok, az úthálózathoz: --utak, épületek: --epuletek,
-                // lámpák: --lampak, sebességmérő kamerák: --kamerak
+                // lámpák: --lampak, sebességmérő kamerák: --kamerak, a teljes térkép képekkel: --terkep=mappa
                 var gameDir = args.FirstOrDefault(a => !a.StartsWith("--")) ?? PickGameDir();
                 if (gameDir == null) return Finish("Nem lett mappa kiválasztva.", 1);
                 if (!File.Exists(Path.Combine(gameDir, "base_map.scs")) && !File.Exists(Path.Combine(gameDir, "base.scs")))
@@ -40,6 +40,9 @@ namespace EuroNavExport
                 Console.WriteLine("Beolvasás... ez néhány percig is eltarthat.");
                 var folder = AppDomain.CurrentDomain.BaseDirectory;
                 Environment.CurrentDirectory = folder; // a ts-map innen olvassa a custom_resources.zip-et
+                TileImages.CheckLibrary();
+                var all = args.FirstOrDefault(a => a.StartsWith("--terkep="))?.Substring(9);
+                if (all != null) return Map(gameDir, all, int.Parse(args.FirstOrDefault(a => a.StartsWith("--szint="))?.Substring(8) ?? "8"));
                 if (args.Contains("--logok")) return Icons(gameDir, folder, args);
                 if (!args.Any(a => a.StartsWith("--") && !a.Contains("=")))
                 {
@@ -79,6 +82,27 @@ namespace EuroNavExport
 
         /// <summary>A térképen rejtett utak és elemek is kellenek-e (útvonaltervezéshez igen, rajzoláshoz nem).</summary>
         public static bool KeepHidden;
+
+        /// <summary>--terkep=mappa [--szint=8]: a teljes térkép egy üres mappába: képek, városok, ikonok, map.bin, logos.bin.</summary>
+        private static int Map(string gameDir, string tiles, int lastLevel)
+        {
+            var mods = new List<Mod>();
+            var modRoot = Logos.FindMod(gameDir);
+            if (modRoot != null)
+            {
+                Console.WriteLine("Cégcserélő mod: " + modRoot);
+                mods.Add(new Mod(Logos.PackIcons(modRoot)) { Load = true });
+            }
+            var map = new TsMapper(gameDir, mods);
+            map.Parse();
+            if (map.Roads.Count == 0 || map.Cities.Count == 0) return Finish("Nem sikerült a térképet beolvasni.", 1);
+            Console.WriteLine($"Beolvasva: {map.Cities.Count} város, {map.Roads.Count} útszakasz. Jön a rajzolás.");
+            var images = TileImages.Write(map, tiles, lastLevel);
+            var shapes = MapShapes.Write(map, Path.Combine(tiles, "map.bin"));
+            var icons = Logos.WriteIcons(map, Path.Combine(tiles, "logos.bin"));
+            Thread.Sleep(500);
+            return Finish($"KÉSZ: {images}; {shapes}; {icons}", 0);
+        }
 
         private static int Icons(string gameDir, string folder, string[] args)
         {

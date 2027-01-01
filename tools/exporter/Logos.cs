@@ -23,7 +23,7 @@ namespace EuroNavExport
         /// <summary>Ennél kisebb nagyításon a logó csak néhány képpontos folt.</summary>
         private const int FirstLevel = 5;
 
-        private sealed class SimplePalette : MapPalette
+        internal sealed class SimplePalette : MapPalette
         {
             public SimplePalette()
             {
