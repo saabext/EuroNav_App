@@ -6,7 +6,6 @@
 #include <chrono>
 #include <cstdio>
 #include <cstring>
-#include <iostream>
 #include <map>
 #include <string>
 #include <vector>
@@ -64,6 +63,25 @@ static scs_named_value_t named(const char* name, scs_value_t v) {
     return r;
 }
 
+/// Egy parancs a bemenetről; hamis, ha a megadott ideig nem jött. A bemenet vége „vege”.
+static bool next_line(std::string& line, int wait) {
+    static std::string buffer;
+    for (;;) {
+        const size_t end = buffer.find('\n');
+        if (end != std::string::npos) {
+            line = buffer.substr(0, end);
+            buffer.erase(0, end + 1);
+            return true;
+        }
+        pollfd in = {0, POLLIN, 0};
+        if (poll(&in, 1, wait) <= 0) return false;
+        char part[256];
+        const ssize_t count = read(0, part, sizeof part);
+        if (count <= 0) { line = "vege"; return true; }
+        buffer.append(part, count);
+    }
+}
+
 static double x = -46128.5;
 static void place() {
     scs_value_t v{};
@@ -74,7 +92,6 @@ static void place() {
 }
 
 int main(int, char** argv) {
-    std::ios::sync_with_stdio(false);
     void* lib = dlopen(argv[1], RTLD_NOW);
     if (!lib) { fprintf(stderr, "HIBA dlopen: %s\n", dlerror()); return 1; }
     auto init = (scs_result_t (*)(const scs_u32_t, const scs_telemetry_init_params_t* const))dlsym(lib, "scs_telemetry_init");
@@ -105,11 +122,9 @@ int main(int, char** argv) {
     bool driving = false;
     double slowest = 0;
     for (;;) {
-        pollfd in = {0, POLLIN, 0};
-        // Egyszerre több parancs is érkezhetett: a már beolvasottakra a poll nem jelez.
-        if (std::cin.rdbuf()->in_avail() > 0 || poll(&in, 1, driving ? 16 : 100) > 0) {
-            std::string line;
-            if (!std::getline(std::cin, line) || line == "vege") break;
+        std::string line;
+        if (next_line(line, driving ? 16 : 100)) {
+            if (line == "vege") break;
             if (line == "vezet") {
                 send(SCS_TELEMETRY_CHANNEL_game_time, of_u32(3 * 1440 + 8 * 60 + 5));
                 send(SCS_TELEMETRY_CHANNEL_next_rest_stop, of_s32(420));
