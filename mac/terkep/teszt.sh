@@ -22,6 +22,15 @@ echo "OK   hibánál megáll, a régi térkép marad"
 
 "$PY" "$HERE/../../tools/exporter/teszt/minijatek.py" "$GAME" 9
 bash "$PACK/terkep.sh" || fail "a térkép nem készült el"
+grep 'nagyítás' "$HOME/EuroNav/terkep-naplo.txt"
+# Nagyobb térkép, hogy a rajzolás sebessége is látszódjon (a régi térkép nélkül).
+(
+  export HOME="$HOME/nagy"
+  mkdir -p "$HOME/jatek"
+  "$PY" "$HERE/../../tools/exporter/teszt/minijatek.py" "$HOME/jatek" 1500
+  EURONAV_SZINT=6 bash "$PACK/terkep.sh" "$HOME/jatek" | grep -A1 '/6'
+  grep 'nagyítás' "$HOME/EuroNav/terkep-naplo.txt"
+)
 [ -f "$HOME"/EuroNav/tiles-regi-*/regi.txt ] || fail "nincs meg a régi térkép"
 [ ! -e "$HOME/EuroNav/munka" ] || fail "ott maradt a munkamappa"
 "$PY" - "$HOME/EuroNav" <<'P'
