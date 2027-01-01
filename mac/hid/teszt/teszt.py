@@ -149,9 +149,22 @@ check(m["driver"] == {"nextRestStopMinutes": 420, "gameTimeLabel": "08:05", "gam
 check(m["trailer"]["attached"] and m["trailer"]["damagePercent"] == 50.0, "pótkocsi")
 check(m["job"]["onJob"] is False and m["navigation"]["destinationNeeded"] is False, "nincs fuvar, nincs cél")
 
-frames, begin = [phone.message() for _ in range(60)], time.time()
+naps = []
+for _ in range(20):
+    begin = time.perf_counter()
+    time.sleep(0.05)
+    naps.append((time.perf_counter() - begin) * 1000)
+print(f"     a gép időzítője: 50 ms helyett átlag {sum(naps) / 20:.0f}, legrosszabb {max(naps):.0f} ms")
+while time.time() * 1000 - phone.message()["timestamp"] > 100:
+    pass  # a várakozás alatt felgyűlt üzenetek
+frames, arrived = [], []
+for _ in range(60):
+    frames.append(phone.message())
+    arrived.append(time.time())
 stamps = [f["timestamp"] for f in frames]
-rate = 59000 / (stamps[-1] - stamps[0])
+gaps = [(b - a) * 1000 for a, b in zip(arrived, arrived[1:])]
+rate = 59 / (arrived[-1] - arrived[0])
+print(f"     {rate:.1f} üzenet/s, leghosszabb szünet {max(gaps):.0f} ms, képkocka/s a játékban legalább {len(set(stamps)) * rate / 60:.1f}")
 check(12 < rate < 21, f"kb. 20 üzenet másodpercenként ({rate:.1f})")
 check(abs(time.time() * 1000 - stamps[-1]) < 500, "friss időbélyeg")
 check(all(b["truck"]["x"] > a["truck"]["x"] for a, b in zip(frames, frames[1:]) if b["timestamp"] > a["timestamp"]), "a pozíció halad")

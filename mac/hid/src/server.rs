@@ -7,7 +7,7 @@ use std::io::{self, ErrorKind, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -43,6 +43,8 @@ struct Shared {
     stop: AtomicBool,
     tiles: PathBuf,
     latest: Mutex<Latest>,
+    /// Új üzenetnél és leálláskor ébreszti a telefonok szálait.
+    news: Condvar,
     /// A nyitott kapcsolatok, hogy leálláskor azonnal lezárhassuk őket.
     open: Mutex<HashMap<u64, TcpStream>>,
 }
@@ -76,6 +78,7 @@ impl Server {
             stop: AtomicBool::new(false),
             tiles,
             latest: Mutex::default(),
+            news: Condvar::new(),
             open: Mutex::default(),
         });
         let save = Arc::new(Mutex::new(None::<Save>));
@@ -98,6 +101,7 @@ impl Server {
 
     pub fn stop(self) {
         self.shared.stop.store(true, Ordering::Relaxed);
+        self.shared.news.notify_all();
         for stream in lock(&self.shared.open).values() {
             let _ = stream.shutdown(Shutdown::Both);
         }
@@ -124,6 +128,8 @@ fn prepare(shared: &Shared, game: &Mutex<Snapshot>, save: &Mutex<Option<Save>>, 
             let mut latest = lock(&shared.latest);
             latest.number += 1;
             latest.text = text;
+            drop(latest);
+            shared.news.notify_all();
         }
         next = (next + FRAME).max(Instant::now());
         thread::sleep(next - Instant::now().min(next));
@@ -278,8 +284,6 @@ fn talk(shared: &Shared, mut stream: TcpStream) -> io::Result<()> {
 }
 
 fn stream_telemetry(shared: &Shared, stream: TcpStream, early: Vec<u8>) -> io::Result<()> {
-    // Az olvasás egyben az ütemező: közben érkeznek a telefon pingjei, amelyekre a könyvtár válaszol.
-    stream.set_read_timeout(Some(Duration::from_millis(10)))?;
     let config = WebSocketConfig::default()
         .max_message_size(Some(64 * 1024))
         .max_frame_size(Some(64 * 1024));
@@ -287,7 +291,14 @@ fn stream_telemetry(shared: &Shared, stream: TcpStream, early: Vec<u8>) -> io::R
     let mut sent = 0;
     let mut sent_at = Instant::now() - HEARTBEAT;
     while !shared.stopped() {
-        let latest = lock(&shared.latest).clone();
+        let latest = {
+            let latest = lock(&shared.latest);
+            let (latest, _) = shared
+                .news
+                .wait_timeout_while(latest, Duration::from_millis(200), |l| l.number == sent && !shared.stopped())
+                .unwrap_or_else(PoisonError::into_inner);
+            latest.clone()
+        };
         let message = match latest.text {
             Some(text) if latest.number != sent => Some(text.to_string()),
             // A játék még a menüben van: életjel, hogy a telefon tudja, a híd él.
@@ -299,18 +310,30 @@ fn stream_telemetry(shared: &Shared, stream: TcpStream, early: Vec<u8>) -> io::R
             sent = latest.number;
             sent_at = Instant::now();
         }
-        match socket.read() {
-            Ok(Message::Ping(_)) => socket.flush().map_err(io::Error::other)?,
-            Ok(Message::Close(_)) => {
-                let _ = socket.flush();
-                return Ok(());
-            }
-            Ok(_) => {}
-            Err(tungstenite::Error::Io(e)) if is_timeout(&e) => {}
-            Err(e) => return Err(io::Error::other(e)),
+        if !answer(&mut socket)? {
+            return Ok(());
         }
     }
     Ok(())
+}
+
+/// Várakozás nélkül feldolgozza, ami a telefontól jött (ping, lezárás). Hamis, ha a telefon elköszönt.
+fn answer(socket: &mut WebSocket<TcpStream>) -> io::Result<bool> {
+    socket.get_ref().set_nonblocking(true)?;
+    let open = loop {
+        match socket.read() {
+            Ok(Message::Close(_)) => break false,
+            Ok(_) => {}
+            Err(tungstenite::Error::Io(e)) if is_timeout(&e) => break true,
+            Err(e) => return Err(io::Error::other(e)),
+        }
+    };
+    socket.get_ref().set_nonblocking(false)?;
+    // A könyvtár az olvasáskor sorba tett választ (pong, lezárás) itt küldi el.
+    match socket.flush() {
+        Ok(()) | Err(tungstenite::Error::ConnectionClosed) => Ok(open),
+        Err(e) => Err(io::Error::other(e)),
+    }
 }
 
 const CORS: &str = "Access-Control-Allow-Origin: *\r\n\
