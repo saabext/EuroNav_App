@@ -1,0 +1,55 @@
+name: Build Mac bridge
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, mac-hid ]
+    # A teszt a Windows-híd mezőivel vet össze, ezért annak változására is lefut.
+    paths: [ 'mac/hid/**', 'bridge/TelemetryPayload.cs', 'bridge/SaveReader.cs', '.github/workflows/mac-hid.yml' ]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    # Intel Mac, macOS 15 (Sequoia)
+    runs-on: macos-15-intel
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: mac/hid
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '11.0'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          rustup toolchain install stable --profile minimal --target x86_64-apple-darwin
+          cargo +stable test --locked --target x86_64-apple-darwin
+          cargo +stable build --release --locked --target x86_64-apple-darwin
+          mkdir -p csomag
+          cp target/x86_64-apple-darwin/release/libeuronav_hid.dylib telepit.sh OLVASS-EL.txt csomag/
+          codesign --force --sign - csomag/libeuronav_hid.dylib
+          file csomag/libeuronav_hid.dylib
+          otool -L csomag/libeuronav_hid.dylib
+      - name: Test installer and bridge
+        run: |
+          git clone -q https://github.com/RenCloud/scs-sdk-plugin "$RUNNER_TEMP/sdk"
+          git -C "$RUNNER_TEMP/sdk" checkout -q d7216cb
+          clang++ -std=c++17 -arch x86_64 -I "$RUNNER_TEMP/sdk/scs_sdk/include" teszt/jatek.cpp -o "$RUNNER_TEMP/jatek"
+          export HOME="$RUNNER_TEMP/home dir"
+          PLUGINS="$HOME/Library/Application Support/Steam/steamapps/common/Euro Truck Simulator 2/Euro Truck Simulator 2.app/Contents/MacOS/plugins"
+          mkdir -p "$PLUGINS"
+          touch "$PLUGINS/libeuronav_proba.dylib"
+          xattr -w com.apple.quarantine '0081;00000000;Safari;' csomag/libeuronav_hid.dylib
+          /bin/bash csomag/telepit.sh
+          test ! -e "$PLUGINS/libeuronav_proba.dylib"
+          test -z "$(xattr "$PLUGINS/libeuronav_hid.dylib" | grep quarantine)"
+          python3 teszt/teszt.py "$RUNNER_TEMP/jatek" "$PLUGINS/libeuronav_hid.dylib"
+          /bin/bash csomag/telepit.sh --torles
+          test ! -e "$PLUGINS/libeuronav_hid.dylib"
+          xattr -d com.apple.quarantine csomag/libeuronav_hid.dylib
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EuroNav-Mac-hid
+          path: mac/hid/csomag

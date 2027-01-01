@@ -1,0 +1,23 @@
+[package]
+name = "euronav-hid"
+version = "1.3.0"
+edition = "2024"
+rust-version = "1.88"
+publish = false
+description = "EuroNav híd Macre: ETS2 telemetria-bővítmény beépített kiszolgálóval"
+
+[lib]
+name = "euronav_hid"
+crate-type = ["cdylib"]
+
+[dependencies]
+aes = "0.9"
+cbc = { version = "0.2", features = ["alloc"] }
+httparse = "1.10"
+miniz_oxide = { version = "0.9", features = ["with-alloc"] }
+scs-sdk-plugin = "=0.1.1"
+serde_json = "1"
+tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
+
+[profile.release]
+strip = "debuginfo"

@@ -1,0 +1,32 @@
+EuroNav híd Macre
+=================
+
+A híd az ETS2 bővítménye: a játékkal együtt indul és áll le, külön programot nem kell futtatni.
+Az adatokat csak a helyi hálózaton adja át a telefonnak (25555-ös port), az internetre nem küld semmit.
+
+TELEPÍTÉS ÉS FRISSÍTÉS
+1. Lépj ki az ETS2-ből.
+2. Csomagold ki a zipet, és nyisd meg a Terminált (Cmd+szóköz, majd: Terminal).
+3. Írd be: bash
+   Tegyél utána egy szóközt, húzd az ablakba a telepit.sh fájlt, és nyomj Entert.
+   A korábbi próbabővítményt ez el is távolítja.
+4. Jegyezd fel a kiírt IP-címet.
+
+TÉRKÉP
+A tiles mappa tartalmát másold a saját mappád EuroNav/tiles mappájába (Finderben Cmd+Shift+H).
+Akkor jó, ha ez a fájl létezik: EuroNav/tiles/TileMapInfo.json
+
+HASZNÁLAT
+1. A telefon ugyanazon a Wi-Fin legyen, mint a Mac.
+2. Indítsd el a játékot. Ha a macOS megkérdezi, fogadhat-e a játék bejövő kapcsolatokat: Engedélyezés.
+3. Az EuroNav appban add meg a Mac IP-címét.
+A főmenüben az app még a játékra vár; az adatok akkor jönnek, amikor a kamionban ülsz.
+
+HA NEM MEGY
+- A Mac böngészőjében nyisd meg, miközben fut a játék: http://localhost:25555/
+  Ha szöveg jelenik meg, a híd él, és a hálózattal van gond (másik Wi-Fi, tűzfal, megváltozott IP-cím).
+- Ha nem jelenik meg semmi, küldd el a game.log.txt fájlt.
+  (Finderben Cmd+Shift+G, majd: ~/Library/Application Support/Euro Truck Simulator 2)
+
+ELTÁVOLÍTÁS
+Terminálban: bash, szóköz, húzd be a telepit.sh fájlt, szóköz, --torles, Enter.
