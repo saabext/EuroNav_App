@@ -1,0 +1,51 @@
+name: Build Mac probe plugin
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, mac-hid ]
+    paths: [ 'mac/proba/**', '.github/workflows/mac-proba.yml' ]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    # Intel Mac, macOS 15 (Sequoia)
+    runs-on: macos-15-intel
+    defaults:
+      run:
+        working-directory: mac/proba
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '11.0'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          rustup toolchain install stable --profile minimal --target x86_64-apple-darwin
+          cargo +stable build --release --locked --target x86_64-apple-darwin
+          mkdir -p csomag
+          cp target/x86_64-apple-darwin/release/libeuronav_proba.dylib telepit.sh OLVASS-EL.txt csomag/
+          codesign --force --sign - csomag/libeuronav_proba.dylib
+          file csomag/libeuronav_proba.dylib
+          otool -L csomag/libeuronav_proba.dylib
+      - name: Test with the official SDK headers
+        run: |
+          git clone -q https://github.com/RenCloud/scs-sdk-plugin "$RUNNER_TEMP/sdk"
+          git -C "$RUNNER_TEMP/sdk" checkout -q d7216cb
+          clang++ -std=c++17 -arch x86_64 -I "$RUNNER_TEMP/sdk/scs_sdk/include" teszt/jatek.cpp -o "$RUNNER_TEMP/jatek"
+          # A telepítőt is kipróbáljuk egy üres "játékkal".
+          export HOME="$RUNNER_TEMP/home dir"
+          APP="$HOME/Library/Application Support/Steam/steamapps/common/Euro Truck Simulator 2/Euro Truck Simulator 2.app/Contents/MacOS"
+          mkdir -p "$APP"
+          xattr -w com.apple.quarantine '0081;00000000;Safari;' csomag/libeuronav_proba.dylib
+          /bin/bash csomag/telepit.sh
+          test -z "$(xattr "$APP/plugins/libeuronav_proba.dylib" | grep quarantine)"
+          "$RUNNER_TEMP/jatek" "$APP/plugins/libeuronav_proba.dylib"
+          /bin/bash csomag/telepit.sh --torles
+          test ! -e "$APP/plugins/libeuronav_proba.dylib"
+          xattr -d com.apple.quarantine csomag/libeuronav_proba.dylib
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EuroNav-Mac-proba
+          path: mac/proba/csomag

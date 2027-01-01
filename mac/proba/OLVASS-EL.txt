@@ -1,0 +1,23 @@
+EuroNav próba Macre
+===================
+
+Mire jó: kiderül vele, hogy az ETS2 ezen a Macen átadja-e az EuroNavnak a sebességet és a pozíciót.
+Internetre nem küld semmit, csak egy szövegfájlt ír.
+
+TELEPÍTÉS
+1. Lépj ki az ETS2-ből.
+2. Csomagold ki a zipet, és nyisd meg a Terminált (Cmd+szóköz, majd: Terminal).
+3. Írd be: bash
+   Tegyél utána egy szóközt, húzd az ablakba a telepit.sh fájlt, és nyomj Entert.
+4. Ha azt írja, hogy "Kész", indítsd el a játékot.
+   Ha a játék a bővítmények (SDK) miatt figyelmeztet, fogadd el.
+5. Vezess legalább egy percet, majd lépj ki.
+
+MIT KÜLDJ VISSZA
+- EuroNav-proba.txt  (Finderben Cmd+Shift+H, ez a saját mappád)
+- Ha ez a fájl nincs ott: game.log.txt
+  (Finderben Cmd+Shift+G, majd: ~/Library/Application Support/Euro Truck Simulator 2)
+
+ELTÁVOLÍTÁS
+Terminálban: bash, szóköz, húzd be a telepit.sh fájlt, szóköz, --torles, Enter.
+Ez így nézzen ki: bash /.../telepit.sh --torles

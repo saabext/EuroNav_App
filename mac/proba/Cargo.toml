@@ -1,0 +1,16 @@
+[package]
+name = "euronav-proba"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+publish = false
+
+[lib]
+name = "euronav_proba"
+crate-type = ["cdylib"]
+
+[dependencies]
+scs-sdk-plugin = "=0.1.1"
+
+[profile.release]
+strip = "debuginfo"
