@@ -725,7 +725,7 @@ class RoadGraph private constructor(
     }
 }
 
-private class IntList {
+internal class IntList {
     private var data = IntArray(4)
     var size = 0
         private set
@@ -733,7 +733,12 @@ private class IntList {
     operator fun get(i: Int) = data[i]
 
     fun addUnlessLast(value: Int) {
-        if (size > 0 && data[size - 1] == value) return
+        if (size == 0 || data[size - 1] != value) add(value)
+    }
+
+    fun toArray(): IntArray = data.copyOf(size)
+
+    fun add(value: Int) {
         if (size == data.size) data = data.copyOf(size * 2)
         data[size++] = value
     }

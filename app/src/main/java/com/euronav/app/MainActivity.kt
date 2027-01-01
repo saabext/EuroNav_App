@@ -150,6 +150,7 @@ private fun App() {
     LaunchedEffect(host) { tiles.load(host) }
     LaunchedEffect(host) { navigator.load(host) }
     LaunchedEffect(host) { details.load(host) }
+    LaunchedEffect(host) { details.loadShapes(host) }
     LaunchedEffect(host) { navigator.loadSigns(host) }
     LaunchedEffect(host) { navigator.loadPlaces(host) }
     LaunchedEffect(host) { navigator.loadLogos(host) }

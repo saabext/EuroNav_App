@@ -29,7 +29,7 @@ namespace EuroNavExport
             try
             {
                 Console.OutputEncoding = Encoding.UTF8;
-                // Alapból a cégcserélő mod ikonjait ülteti át; az úthálózathoz: --utak, épületek: --epuletek,
+                // Alapból a közeli nézet alakzatait írja ki; a cégcserélő mod ikonjaihoz: --logok, az úthálózathoz: --utak, épületek: --epuletek,
                 // lámpák: --lampak, sebességmérő kamerák: --kamerak
                 var gameDir = args.FirstOrDefault(a => !a.StartsWith("--")) ?? PickGameDir();
                 if (gameDir == null) return Finish("Nem lett mappa kiválasztva.", 1);
@@ -40,7 +40,18 @@ namespace EuroNavExport
                 Console.WriteLine("Beolvasás... ez néhány percig is eltarthat.");
                 var folder = AppDomain.CurrentDomain.BaseDirectory;
                 Environment.CurrentDirectory = folder; // a ts-map innen olvassa a custom_resources.zip-et
-                if (!args.Any(a => a.StartsWith("--")) || args.Contains("--logok")) return Icons(gameDir, folder, args);
+                if (args.Contains("--logok")) return Icons(gameDir, folder, args);
+                if (!args.Any(a => a.StartsWith("--") && !a.Contains("=")))
+                {
+                    var tiles = args.FirstOrDefault(a => a.StartsWith("--csempek="))?.Substring(10) ?? FindTiles(folder);
+                    if (tiles == null) return Finish("Nem található a Tiles mappa (TileMapInfo.json). Tedd ezt a mappát a Tiles mellé.", 1);
+                    var map = new TsMapper(gameDir, new List<Mod>());
+                    map.Parse();
+                    if (map.Roads.Count == 0) return Finish("Nem sikerült a térképet beolvasni.", 1);
+                    var shapes = MapShapes.Write(map, Path.Combine(tiles, "map.bin"));
+                    Thread.Sleep(500);
+                    return Finish($"KÉSZ: {shapes}", 0);
+                }
                 if (args.Contains("--utak"))
                 {
                     KeepHidden = true;

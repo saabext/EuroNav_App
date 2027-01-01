@@ -10,4 +10,6 @@ A `signs.py` a sebességmérő kamerákhoz a `--kamerak` kapcsolós futás `Came
 
 Célpontok: `python3 places.py` (`Overlays.json`, `graph.pkl`) → `places.bin`.
 
-Cégikonok: a `tools/exporter` kapcsoló nélkül a telepített cégcserélő modból írja a `logos.bin`-t (gzip, big-endian: 'ENLO', verzió, darab; név, hossz, PNG), és a térképképekről eltünteti a gyári logókat.
+Cégikonok: a `tools/exporter` `--logok` kapcsolóval a telepített cégcserélő modból írja a `logos.bin`-t (gzip, big-endian: 'ENLO', verzió, darab; név, hossz, PNG), és a térképképekről eltünteti a gyári logókat.
+
+Éles közeli nézet: a `tools/exporter` kapcsoló nélkül a `map.bin`-t írja a `Tiles` mappába (területek, csomópontok, utak, táblák; formátum: `MapShapes.cs`).

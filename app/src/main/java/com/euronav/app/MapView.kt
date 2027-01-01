@@ -56,6 +56,9 @@ private const val PLACES_UNTIL = 4.5
 /** A cégikonok magassága a kamion közelében (dp); a szélességük négyszer ekkora. */
 private const val LOGO_HEIGHT = 24f
 
+/** Az útszámok és más táblák magassága (dp). */
+private const val ICON_HEIGHT = 20f
+
 /** Eddig a nézetig (méter/dp) látszanak az ikonok; a gyors haladás tág nézete 4 méter/dp. */
 private fun visibleUntil(kind: SignKind): Double = when (kind) {
     SignKind.TRAFFIC_LIGHT -> 2.0
@@ -225,7 +228,7 @@ fun MapView(
                         val top = anchor.y + (info.y1 + py * coarseSpanY - centerZ) / unitsPerPx
                         drawImage(image, dstOffset = IntOffset(floor(left).toInt(), floor(top).toInt()), dstSize = coarseSize, colorFilter = filter)
                     }
-                    if (step > 0) for ((tx, ty) in visible) {
+                    if (step > 0 && !details.coversTiles(unitsPerDp)) for ((tx, ty) in visible) {
                         val left = anchor.x + (info.x1 + tx * spanX - centerX) / unitsPerPx
                         val top = anchor.y + (info.y1 + ty * spanY - centerZ) / unitsPerPx
                         val offset = IntOffset(floor(left).toInt(), floor(top).toInt())
@@ -299,6 +302,22 @@ fun MapView(
                 val right = (dx * cos(bearing) + dz * sin(bearing)).toFloat()
                 val forward = (dx * sin(bearing) - dz * cos(bearing)).toFloat()
                 return if (view.isVisible(right, forward, 20f * density)) right to forward else null
+            }
+            if (details.coversTiles(unitsPerDp)) {
+                // A képekre rajzolt táblák (útszámok, határok) helyett állva, olvashatóan.
+                for (icon in details.icons) {
+                    if (abs(icon.x - centerX) > reach || abs(icon.z - centerZ) > reach) continue
+                    val image = details.images.getOrNull(icon.image) ?: continue
+                    val (right, forward) = onScreen(icon.x, icon.z) ?: continue
+                    val height = ICON_HEIGHT * density * (view.scale(forward) * 1.15f).coerceIn(0.5f, 1.15f)
+                    val width = height * image.width / image.height
+                    drawImage(
+                        image,
+                        dstOffset = IntOffset((view.screenX(right, forward) - width / 2).toInt(), (view.screenY(forward) - height).toInt()),
+                        dstSize = IntSize(width.toInt(), height.toInt()),
+                        filterQuality = FilterQuality.Medium,
+                    )
+                }
             }
             if (unitsPerDp <= PLACES_UNTIL && logos.isNotEmpty()) {
                 // Csak azok a cégek, amelyekhez el is lehet jutni; a közelebbi takarja a távolabbit.
