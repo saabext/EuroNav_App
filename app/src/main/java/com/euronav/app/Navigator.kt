@@ -64,6 +64,9 @@ class Navigator(context: Context, private val scope: CoroutineScope) {
         private set
     private var goal: Goal? = null
 
+    /** A cél arrébb került, ezért új útvonal kell. */
+    private var goalMoved = false
+
     private val fuel = FuelAdvisor()
     private var searchingFuel: Job? = null
 
@@ -214,6 +217,21 @@ class Navigator(context: Context, private val scope: CoroutineScope) {
         arrived = false
     }
 
+    /** A másik játékos odébb ment: ha hozzá vezetünk, a cél vele mozog. A régi út az új elkészültéig látszik. */
+    fun friendAt(friend: Telemetry, me: Telemetry) {
+        val network = graph ?: return
+        afterFuel?.takeIf { it.friend }?.let { afterFuel = it.copy(x = friend.x, z = friend.z) }
+        val wanted = destination?.takeIf { it.friend } ?: return
+        if (arrived || !friendMoved(wanted, friend, me)) return
+        val end = network.goalAt(friend.x, friend.z) ?: return
+        val moved = wanted.copy(x = friend.x, z = friend.z)
+        destination = moved
+        if (plannedFor?.custom?.friend != true) return
+        plannedFor = JobTarget(false, "", "", "", moved)
+        goal = end
+        goalMoved = true
+    }
+
     private fun updateSigns(network: RoadGraph, telemetry: Telemetry) {
         val known = signs ?: return
         // Másodpercenként négyszer bőven elég.
@@ -241,6 +259,7 @@ class Navigator(context: Context, private val scope: CoroutineScope) {
         plannedFor = null
         company = null
         goal = null
+        goalMoved = false
         searchingStop?.cancel()
         nextStop = null
         restDistance = null
@@ -388,7 +407,7 @@ class Navigator(context: Context, private val scope: CoroutineScope) {
             val finish = minutesToFinish(current, telemetry, wanted)
             if (custom?.fuel != true) minutesAfter = finish
             restNeed = advisor.need(telemetry.restMinutes, finish)
-            if (!restChanged(network, current, telemetry) && offFrames < OFF_ROUTE_FRAMES) return
+            if (!restChanged(network, current, telemetry) && offFrames < OFF_ROUTE_FRAMES && !goalMoved) return
         }
         if (System.currentTimeMillis() - plannedAt >= REPLAN_MILLIS) plan(network, telemetry, city)
     }
@@ -462,6 +481,7 @@ class Navigator(context: Context, private val scope: CoroutineScope) {
     private fun plan(network: RoadGraph, telemetry: Telemetry, city: City) {
         if (planning?.isActive == true) return
         plannedAt = System.currentTimeMillis()
+        goalMoved = false
         if (route != null && offFrames >= OFF_ROUTE_FRAMES) detours++
         if (route == null) status = "Útvonal tervezése…"
         planning = scope.launch {

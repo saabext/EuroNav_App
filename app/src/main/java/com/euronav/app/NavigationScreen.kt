@@ -63,12 +63,16 @@ fun NavigationScreen(
     onZoomBy: (Float) -> Unit,
     canFollow: Boolean,
     onFollow: () -> Unit,
+    /** A másik játékos adatai; null, ha nincs beállítva vagy épp nem játszik. */
+    friend: Telemetry?,
+    friendName: String,
+    onFriend: () -> Unit,
 ) {
     val colors = palette(night)
     val connected = link == Link.LIVE
     var showJob by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxSize()) {
-        MapView(camera, tiles, details, navigator.graph, navigator.signs, navigator.route, navigator.segment, night, freeView, onFreeView, onZoomBy, navigator.logos, navigator.places, marked ?: navigator.destination, onMark)
+        MapView(camera, tiles, details, navigator.graph, navigator.signs, navigator.route, navigator.segment, night, freeView, onFreeView, onZoomBy, navigator.logos, navigator.places, marked ?: navigator.destination?.takeIf { !it.friend || friend == null }, friendName, onMark)
 
         Box(Modifier.fillMaxSize().safeDrawingPadding().padding(12.dp)) {
             val place = remember(tiles.cities, telemetry.x, telemetry.z) {
@@ -115,7 +119,14 @@ fun NavigationScreen(
 
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
                 if (connected) {
-                    SpeedRow(telemetry, colors, Modifier.align(Alignment.End))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        if (friend != null) {
+                            FriendChip(friendName, friend, telemetry, camera, freeView, colors, onFriend)
+                        } else {
+                            Spacer(Modifier.width(1.dp))
+                        }
+                        SpeedRow(telemetry, colors, Modifier)
+                    }
                     Spacer(Modifier.height(10.dp))
                 }
                 BottomBar(telemetry, connected, colors)
