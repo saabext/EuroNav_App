@@ -154,6 +154,8 @@ for _ in range(20):
     begin = time.perf_counter()
     time.sleep(0.05)
     naps.append((time.perf_counter() - begin) * 1000)
+# Túlterhelt virtuális gépen minden várakozás megnyúlik: ennyiszer lassabb a valóságosnál.
+slack = max(1, sum(naps) / 20 / 50)
 print(f"     a gép időzítője: 50 ms helyett átlag {sum(naps) / 20:.0f}, legrosszabb {max(naps):.0f} ms")
 while time.time() * 1000 - phone.message()["timestamp"] > 100:
     pass  # a várakozás alatt felgyűlt üzenetek
@@ -165,8 +167,8 @@ stamps = [f["timestamp"] for f in frames]
 gaps = [(b - a) * 1000 for a, b in zip(arrived, arrived[1:])]
 rate = 59 / (arrived[-1] - arrived[0])
 print(f"     {rate:.1f} üzenet/s, leghosszabb szünet {max(gaps):.0f} ms, képkocka/s a játékban legalább {len(set(stamps)) * rate / 60:.1f}")
-check(12 < rate < 21, f"kb. 20 üzenet másodpercenként ({rate:.1f})")
-check(abs(time.time() * 1000 - stamps[-1]) < 500, "friss időbélyeg")
+check(18 / slack < rate < 21, f"üzenetek a gép tempójában, elvárt legalább {18 / slack:.1f}/s ({rate:.1f})")
+check(abs(time.time() * 1000 - stamps[-1]) < 500 * slack, "friss időbélyeg")
 check(all(b["truck"]["x"] > a["truck"]["x"] for a, b in zip(frames, frames[1:]) if b["timestamp"] > a["timestamp"]), "a pozíció halad")
 
 phone.ping(b"euronav")
@@ -222,7 +224,7 @@ phone.until(lambda m: not m["gamePaused"], "folytatás")
 
 say("ujraindit")
 line = game.stdout.readline()
-check(float(line.split()[1]) < 1.5, f"gyors leállás nyitott kapcsolatokkal ({line.split()[1]} s)")
+check(float(line.split()[1]) < 1.5 * slack, f"gyors leállás nyitott kapcsolatokkal ({line.split()[1]} s)")
 try:
     while True:
         phone.message()
@@ -232,4 +234,4 @@ check(game.stdout.readline() == "kesz\n" and Phone().message() == {"heartbeat": 
 say("vege")
 game.stdout.readline()
 slow = float(game.stdout.readline().split()[1])
-check(game.wait(5) == 0 and slow < 20, f"tiszta kilépés; a játék szálán a leghosszabb képkocka {slow} ms")
+check(game.wait(5) == 0 and slow < 20 * slack, f"tiszta kilépés; a játék szálán a leghosszabb képkocka {slow} ms")
