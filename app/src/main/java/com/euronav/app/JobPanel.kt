@@ -24,15 +24,15 @@ import androidx.compose.ui.unit.sp
 import java.util.Locale
 import kotlin.math.roundToInt
 
-/** Keskeny alsó sáv: rakomány, hátralévő távolság, vezetési idő. */
+/** Keskeny alsó sáv: rakomány, hátralévő távolság, vezetési idő, üzemanyag. */
 @Composable
 fun BottomBar(telemetry: Telemetry, connected: Boolean, colors: Palette) {
     val shape = RoundedCornerShape(18.dp)
     Row(
         modifier = Modifier.fillMaxWidth().height(58.dp).shadow(6.dp, shape).background(colors.card, shape)
-            .padding(horizontal = 16.dp),
+            .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         val hasJob = connected && telemetry.destinationCity.isNotBlank()
         val hasRoute = connected && telemetry.routeMeters > 0
@@ -41,10 +41,12 @@ fun BottomBar(telemetry: Telemetry, connected: Boolean, colors: Palette) {
         val rest = telemetry.restMinutes
         Cell(
             "Vezetési idő",
-            if (connected) formatDuration(rest.roundToInt()) else "–",
+            if (connected) shortDuration(rest.roundToInt()) else "–",
             colors,
             alert = connected && rest <= REST_NOTICE_MINUTES,
         )
+        val fuel = fuelPercent(telemetry).takeIf { connected }
+        Cell("Üzemanyag", if (fuel != null) "$fuel%" else "–", colors, alert = fuel != null && isFuelLow(telemetry))
     }
 }
 
@@ -83,6 +85,10 @@ fun jobDetails(t: Telemetry, restDistance: Double?): List<Pair<String, String>> 
         add("Érkezés" to arrivalTime(t.gameTime, t.routeSeconds))
     }
     add("Vezetési idő" to formatDuration(t.restMinutes.roundToInt()))
+    if (t.fuelCapacity > 0) {
+        add("Üzemanyag" to "${t.fuelLiters.roundToInt()} / ${t.fuelCapacity.roundToInt()} l")
+        if (t.fuelRangeKm > 0) add("Hatótáv" to "${t.fuelRangeKm.roundToInt()} km")
+    }
     if (restDistance != null) add("Következő pihenő" to "${(restDistance * MAP_SCALE / 1000).roundToInt()} km")
 }
 

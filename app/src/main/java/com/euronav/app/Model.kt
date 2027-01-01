@@ -1,5 +1,7 @@
 package com.euronav.app
 
+import kotlin.math.roundToInt
+
 /** A Windows-híd egy telemetria-kerete, csak az app által használt mezőkkel. */
 data class Telemetry(
     val x: Double = 0.0,
@@ -28,6 +30,12 @@ data class Telemetry(
     /** null, ha a híd régebbi, és ezt nem küldi. */
     val cargoLoaded: Boolean? = null,
     val paused: Boolean = false,
+    val fuelLiters: Double = 0.0,
+    val fuelCapacity: Double = 0.0,
+    /** Az üzemanyaggal még megtehető út, kijelzett km. */
+    val fuelRangeKm: Double = 0.0,
+    /** A kamion műszerfalán ég a tartalék lámpa. */
+    val fuelWarning: Boolean = false,
     /** A játékban beállított cél a legfrissebb mentésből, amíg a fuvar adatai még nem jönnek. */
     val gps: GpsTarget? = null,
     /** Van cél a játékban, de a híd nem (vagy még nem) tudja, hol. */
@@ -40,6 +48,16 @@ data class Telemetry(
 
 /** @param pickupCompanyId az elfogadott, de még fel nem vett fuvar felvételi helye; üres, ha nincs ilyen */
 data class GpsTarget(val x: Double, val z: Double, val pickupCompanyId: String = "")
+
+/** A tank töltöttsége százalékban; null, ha nincs róla adat. */
+fun fuelPercent(t: Telemetry): Int? =
+    if (t.fuelCapacity <= 0) null else (t.fuelLiters / t.fuelCapacity * 100).roundToInt().coerceIn(0, 100)
+
+/** Ideje tankolni: ég a tartalék lámpa, vagy 15% alatt van a tank. */
+fun isFuelLow(t: Telemetry): Boolean = t.fuelWarning || (fuelPercent(t) ?: 100) < 15
+
+/** Óra:perc, a keskeny alsó sávba. */
+fun shortDuration(minutes: Int): String = "%d:%02d".format(maxOf(minutes, 0) / 60, maxOf(minutes, 0) % 60)
 
 /** Kis tűréssel a korlátozás felett haladunk-e. */
 fun isSpeeding(t: Telemetry): Boolean = t.speedLimitKmh > 0 && t.speedKmh > t.speedLimitKmh + 2

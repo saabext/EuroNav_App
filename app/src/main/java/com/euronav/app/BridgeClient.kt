@@ -155,6 +155,10 @@ class BridgeClient(
                 GpsTarget(it.getDouble("x"), it.getDouble("z"), it.optString("pickupCompanyId", ""))
             },
             gpsMissing = nav.optBoolean("destinationNeeded", false) && nav.isNull("destination"),
+            fuelLiters = truck.optDouble("fuelLiters", 0.0),
+            fuelCapacity = truck.optDouble("fuelCapacityLiters", 0.0),
+            fuelRangeKm = truck.optDouble("fuelRangeKm", 0.0),
+            fuelWarning = truck.optJSONObject("warnings")?.optBoolean("fuelWarning", false) ?: false,
             sentMs = root.optLong("timestamp", 0),
         )
     } catch (e: Exception) {
