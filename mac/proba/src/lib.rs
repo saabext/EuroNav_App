@@ -98,10 +98,11 @@ impl TelemetryPlugin for Probe {
             Err(error) => context.error(format_args!("EuroNav proba: nem irhato a fajl: {error}")),
         }
         let header = format!(
-            "=== EuroNav próba {} | {} | telemetria-séma {:?} ===",
+            "=== EuroNav próba {} | {} | telemetria-séma {}.{} ===",
             env!("CARGO_PKG_VERSION"),
             context.game().name(),
-            context.game().schema_version(),
+            context.game().schema_version().major(),
+            context.game().schema_version().minor(),
         );
         self.write(&header);
 
