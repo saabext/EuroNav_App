@@ -21,6 +21,9 @@ class FuelAdvisorTest {
         assertTrue(advisor.needsStation(tank(4)))
         advisor.done(tank(4))
         assertFalse(advisor.needsStation(tank(3)))
+        advisor.passed()
+        assertTrue(advisor.needsStation(tank(3)))
+        assertFalse(advisor.needsStation(tank(20))) // kevesebbet tankoltunk, de elég
     }
 
     @Test

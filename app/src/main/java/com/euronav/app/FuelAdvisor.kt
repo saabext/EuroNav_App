@@ -26,6 +26,11 @@ class FuelAdvisor {
         warned = if ((fuelPercent(t) ?: 100) < CRITICAL_PERCENT) 2 else 1
     }
 
+    /** Tankolás nélkül hagytuk el a kutat; ha továbbra is kevés az üzemanyag, újra keresünk. */
+    fun passed() {
+        warned = 0
+    }
+
     fun refueled(t: Telemetry): Boolean {
         val full = !isFuelLow(t) && (fuelPercent(t) ?: 0) >= REFUELED_PERCENT
         if (full) warned = 0
@@ -41,7 +46,6 @@ class FuelAdvisor {
 fun nearestStation(
     graph: RoadGraph,
     places: List<Place>,
-    skipped: Set<Place>,
     x: Double,
     z: Double,
     heading: Double,
@@ -49,7 +53,7 @@ fun nearestStation(
 ): Place? {
     var best: Place? = null
     var bestScore = Double.MAX_VALUE
-    val near = places.filter { it.kind == PlaceKind.FUEL && it !in skipped }
+    val near = places.filter { it.kind == PlaceKind.FUEL }
         .sortedBy { hypot(it.x - x, it.z - z) }.take(FUEL_CANDIDATES)
     for (place in near) {
         if (hypot(place.x - x, place.z - z) >= bestScore) break // a többi már biztosan messzebb van
