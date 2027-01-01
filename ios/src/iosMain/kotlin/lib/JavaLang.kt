@@ -31,6 +31,8 @@ internal object System {
 }
 
 internal object Math {
+    const val PI = kotlin.math.PI
+
     fun toRadians(degrees: Double): Double = degrees * PI / 180
     fun toDegrees(radians: Double): Double = radians * 180 / PI
 }
@@ -42,6 +44,8 @@ internal object Charsets {
 internal fun String(bytes: ByteArray, @Suppress("UNUSED_PARAMETER") charset: String = Charsets.UTF_8): String = bytes.decodeToString()
 
 internal fun java.io.InputStream.buffered(size: Int = 8192): java.io.BufferedInputStream = java.io.BufferedInputStream(this, size)
+
+internal fun ByteArray.inputStream(): java.io.ByteArrayInputStream = java.io.ByteArrayInputStream(this)
 
 internal class JavaClass(val simpleName: String)
 

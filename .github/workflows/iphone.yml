@@ -40,3 +40,94 @@ jobs:
         run: |
           set -o pipefail
           gradle compileTestKotlinIosSimulatorArm64 --console=plain 2>&1 | grep -vE '^w: |^$|UP-TO-DATE|NO-SOURCE'
+
+  map:
+    # Apró próbatérkép a szimulátornak, ugyanazzal az exportálóval, amely az igazit készíti.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq mono-devel libnewtonsoft-json5.0-cil
+          mkdir -p csomag/program/graph csomag/program/python/bin "$RUNNER_TEMP/haza"
+          bash tools/exporter/build.sh csomag/program/export
+          rm csomag/program/export/libdeflate.dll
+          git clone -q https://github.com/NVIDIA/libdeflate "$RUNNER_TEMP/deflate"
+          make -s -C "$RUNNER_TEMP/deflate" libdeflate.so
+          cp -L "$RUNNER_TEMP/deflate/libdeflate.so" csomag/program/export/
+          cp tools/graph/*.py csomag/program/graph/
+          cp mac/terkep/terkep.sh csomag/
+          cp -L "$(command -v python3)" csomag/program/python/bin/python3
+          python3 tools/exporter/teszt/minijatek.py "$RUNNER_TEMP/jatek" 2
+          HOME="$RUNNER_TEMP/haza" EURONAV_SZINT=5 bash csomag/terkep.sh "$RUNNER_TEMP/jatek" || { tail -40 "$RUNNER_TEMP/haza/EuroNav/terkep-naplo.txt"; exit 1; }
+          mv "$RUNNER_TEMP/haza/EuroNav/tiles" tiles
+      - uses: actions/upload-artifact@v4
+        with:
+          name: probaterkep
+          path: tiles
+          retention-days: 1
+
+  app:
+    needs: [ check, map ]
+    runs-on: macos-15
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: ios
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/cache@v4
+        with:
+          path: ~/.konan
+          key: konan-mac-${{ hashFiles('ios/build.gradle.kts') }}
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.14.3'
+          cache-read-only: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: probaterkep
+          path: ios/build/tiles
+      - name: Unit tests
+        run: |
+          set -o pipefail
+          gradle iosSimulatorArm64Test --console=plain 2>&1 | grep -vE '^w: |^$|UP-TO-DATE|NO-SOURCE'
+      - name: Link
+        run: |
+          set -o pipefail
+          gradle linkDebugFrameworkIosSimulatorArm64 linkReleaseFrameworkIosArm64 --console=plain 2>&1 | grep -vE '^w: |^$|UP-TO-DATE|NO-SOURCE'
+          xcodebuild -create-xcframework \
+            -framework build/bin/iosArm64/releaseFramework/EuroNavKit.framework \
+            -framework build/bin/iosSimulatorArm64/debugFramework/EuroNavKit.framework \
+            -output EuroNavKit.xcframework | tail -1
+      - name: Xcode project
+        run: |
+          export EURONAV_VERSION=$(sed -n 's/.*versionName = "\(.*\)"/\1/p' ../app/build.gradle.kts)
+          export EURONAV_BUILD=$(sed -n 's/.*versionCode = \([0-9]*\)/\1/p' ../app/build.gradle.kts)
+          echo "EURONAV_VERSION=$EURONAV_VERSION" >> "$GITHUB_ENV"
+          xcodebuild -version
+          brew install -q xcodegen
+          xcodegen generate
+      - name: Build for the simulator
+        run: |
+          xcodebuild -project EuroNav.xcodeproj -scheme EuroNav -configuration Debug -sdk iphonesimulator -arch arm64 \
+            -derivedDataPath build/xcode CODE_SIGNING_ALLOWED=NO -quiet 2>&1 | grep -vE 'warning|note:|^$' | tail -40
+          test -d build/xcode/Build/Products/Debug-iphonesimulator/EuroNav.app
+      - name: Drive in the simulator
+        run: bash teszt/szimulator.sh build/xcode/Build/Products/Debug-iphonesimulator/EuroNav.app build/tiles
+      - name: Build for iPhone (unsigned)
+        run: |
+          xcodebuild -project EuroNav.xcodeproj -scheme EuroNav -configuration Release -sdk iphoneos -arch arm64 \
+            -derivedDataPath build/xcode CODE_SIGNING_ALLOWED=NO -quiet 2>&1 | grep -vE 'warning|note:|^$' | tail -40
+          mkdir -p build/ipa/Payload
+          cp -R build/xcode/Build/Products/Release-iphoneos/EuroNav.app build/ipa/Payload/
+          (cd build/ipa && zip -qr EuroNav.ipa Payload)
+          ls -l build/ipa/EuroNav.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EuroNav-iPhone-${{ env.EURONAV_VERSION }}
+          path: ios/build/ipa/EuroNav.ipa

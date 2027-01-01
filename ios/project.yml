@@ -21,7 +21,6 @@ targets:
       - framework: EuroNavKit.xcframework
         embed: false
       - sdk: libz.tbd
-      - sdk: libsqlite3.tbd
     settings:
       base:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
