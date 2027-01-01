@@ -27,6 +27,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -51,6 +53,9 @@ private const val MAX_TILES = 100
 /** Eddig a nézetig (méter/dp) látszanak a választható célok ikonjai. */
 private const val PLACES_UNTIL = 4.5
 
+/** A cégikonok magassága a kamion közelében (dp); a szélességük négyszer ekkora. */
+private const val LOGO_HEIGHT = 24f
+
 /** Eddig a nézetig (méter/dp) látszanak az ikonok; a gyors haladás tág nézete 4 méter/dp. */
 private fun visibleUntil(kind: SignKind): Double = when (kind) {
     SignKind.TRAFFIC_LIGHT -> 2.0
@@ -73,6 +78,7 @@ fun MapView(
     freeView: FreeView?,
     onFreeView: (FreeView) -> Unit,
     onZoomBy: (Float) -> Unit,
+    logos: Map<String, ImageBitmap>,
     places: List<Place>,
     destination: Destination?,
     /** Hosszú nyomás a térkép egy pontján. */
@@ -293,6 +299,30 @@ fun MapView(
                 val right = (dx * cos(bearing) + dz * sin(bearing)).toFloat()
                 val forward = (dx * sin(bearing) - dz * cos(bearing)).toFloat()
                 return if (view.isVisible(right, forward, 20f * density)) right to forward else null
+            }
+            if (unitsPerDp <= PLACES_UNTIL && logos.isNotEmpty()) {
+                // Csak azok a cégek, amelyekhez el is lehet jutni; a közelebbi takarja a távolabbit.
+                graph?.companies.orEmpty()
+                    .filter { it.gates.isNotEmpty() && abs(it.x - centerX) < reach && abs(it.z - centerZ) < reach }
+                    .mapNotNull { company ->
+                        val logo = logos[company.id] ?: return@mapNotNull null
+                        onScreen(company.x, company.z)?.let { logo to it }
+                    }
+                    .sortedByDescending { it.second.second }
+                    .forEach { (logo, at) ->
+                        val size = density * (view.scale(at.second) * 1.15f).coerceIn(0.5f, 1.15f)
+                        val height = LOGO_HEIGHT * size
+                        val width = height * logo.width / logo.height
+                        drawImage(
+                            logo,
+                            dstOffset = IntOffset(
+                                (view.screenX(at.first, at.second) - width / 2).toInt(),
+                                (view.screenY(at.second) - height).toInt(),
+                            ),
+                            dstSize = IntSize(width.toInt(), height.toInt()),
+                            filterQuality = FilterQuality.Medium,
+                        )
+                    }
             }
             if (unitsPerDp <= PLACES_UNTIL) {
                 places.filter { abs(it.x - centerX) < reach && abs(it.z - centerZ) < reach }

@@ -53,4 +53,18 @@ class DestinationTest {
         assertEquals("Cél: Szerviz · Nürnberg", target.label)
         assertEquals("a célodhoz", target.spoken)
     }
+
+    @Test
+    fun readsLogos() {
+        val bytes = ByteArrayOutputStream()
+        DataOutputStream(bytes).run {
+            writeBytes("ENLO")
+            writeInt(1)
+            writeInt(1)
+            writeUTF("ika_bohag")
+            writeInt(3); write(byteArrayOf(1, 2, 3))
+        }
+        val logos = readLogos(bytes.toByteArray().inputStream())
+        assertEquals(listOf<Byte>(1, 2, 3), logos.getValue("ika_bohag").toList())
+    }
 }

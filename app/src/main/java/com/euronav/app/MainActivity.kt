@@ -152,6 +152,7 @@ private fun App() {
     LaunchedEffect(host) { details.load(host) }
     LaunchedEffect(host) { navigator.loadSigns(host) }
     LaunchedEffect(host) { navigator.loadPlaces(host) }
+    LaunchedEffect(host) { navigator.loadLogos(host) }
 
     // Kameránként egyszer szól; ha a közelében is gyorsan hajtunk, még egyszer.
     val camera = navigator.cameraDistance.takeIf { link == Link.LIVE }

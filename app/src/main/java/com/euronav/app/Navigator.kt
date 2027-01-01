@@ -1,10 +1,13 @@
 package com.euronav.app
 
 import android.content.Context
+import android.graphics.BitmapFactory
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -38,6 +41,11 @@ class Navigator(context: Context, private val scope: CoroutineScope) {
 
     /** Az úthálózat; a térkép közeli nézete is ebből rajzol. */
     var graph by mutableStateOf<RoadGraph?>(null)
+        private set
+    private val logosFile = BridgeFile(context, "logos.bin")
+
+    /** Cégazonosító -> térképikon. */
+    var logos by mutableStateOf<Map<String, ImageBitmap>>(emptyMap())
         private set
     private val placesFile = BridgeFile(context, "places.bin")
 
@@ -145,6 +153,18 @@ class Navigator(context: Context, private val scope: CoroutineScope) {
         while (signs == null) {
             signs = withContext(Dispatchers.IO) { signsFile.fetch(host) { RoadSigns.read(it) } }
             if (signs == null) delay(30_000)
+        }
+    }
+
+    suspend fun loadLogos(host: String) {
+        if (host.isBlank()) return
+        while (logos.isEmpty()) {
+            logos = withContext(Dispatchers.IO) {
+                logosFile.fetch(host) { readLogos(it) }.orEmpty().mapNotNull { (id, png) ->
+                    BitmapFactory.decodeByteArray(png, 0, png.size)?.let { id to it.asImageBitmap() }
+                }.toMap()
+            }
+            if (logos.isEmpty()) delay(60_000)
         }
     }
 

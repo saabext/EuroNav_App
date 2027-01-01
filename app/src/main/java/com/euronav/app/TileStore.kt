@@ -26,7 +26,7 @@ import java.util.concurrent.TimeUnit
 /** A ts-map csempék letöltése a hídról, memória- és lemezgyorsítótárral. */
 class TileStore(context: Context, private val scope: CoroutineScope) {
     private val http = OkHttpClient.Builder()
-        .cache(Cache(File(context.cacheDir, "tiles"), 256L * 1024 * 1024))
+        .cache(Cache(File(context.cacheDir, "tiles-logok"), 256L * 1024 * 1024))
         .connectTimeout(3, TimeUnit.SECONDS)
         .build()
 

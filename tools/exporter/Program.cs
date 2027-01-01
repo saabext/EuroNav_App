@@ -29,7 +29,8 @@ namespace EuroNavExport
             try
             {
                 Console.OutputEncoding = Encoding.UTF8;
-                // Alapból a sebességmérő kamerákat írja ki; az úthálózathoz: --utak, épületek: --epuletek, lámpák: --lampak
+                // Alapból a cégcserélő mod ikonjait ülteti át; az úthálózathoz: --utak, épületek: --epuletek,
+                // lámpák: --lampak, sebességmérő kamerák: --kamerak
                 var gameDir = args.FirstOrDefault(a => !a.StartsWith("--")) ?? PickGameDir();
                 if (gameDir == null) return Finish("Nem lett mappa kiválasztva.", 1);
                 if (!File.Exists(Path.Combine(gameDir, "base_map.scs")) && !File.Exists(Path.Combine(gameDir, "base.scs")))
@@ -38,8 +39,11 @@ namespace EuroNavExport
                 Console.WriteLine("Játék mappa: " + gameDir);
                 Console.WriteLine("Beolvasás... ez néhány percig is eltarthat.");
                 var folder = AppDomain.CurrentDomain.BaseDirectory;
+                Environment.CurrentDirectory = folder; // a ts-map innen olvassa a custom_resources.zip-et
+                if (!args.Any(a => a.StartsWith("--")) || args.Contains("--logok")) return Icons(gameDir, folder, args);
                 if (args.Contains("--utak"))
                 {
+                    KeepHidden = true;
                     var mapper = new TsMapper(gameDir, new List<Mod>());
                     mapper.Parse();
                     if (mapper.Roads.Count == 0) return Finish("Nem sikerült utakat beolvasni.", 1);
@@ -60,6 +64,37 @@ namespace EuroNavExport
             {
                 return Finish("Hiba: " + ex, 1);
             }
+        }
+
+        /// <summary>A térképen rejtett utak és elemek is kellenek-e (útvonaltervezéshez igen, rajzoláshoz nem).</summary>
+        public static bool KeepHidden;
+
+        private static int Icons(string gameDir, string folder, string[] args)
+        {
+            string Option(string name) => args.FirstOrDefault(a => a.StartsWith(name + "="))?.Substring(name.Length + 1);
+            var modRoot = Option("--mod") ?? Logos.FindMod(gameDir);
+            if (modRoot == null) return Finish("Nem található cégcserélő mod a Steam Műhely mappájában.", 1);
+            var tiles = Option("--csempek") ?? FindTiles(folder);
+            if (tiles == null) return Finish("Nem található a Tiles mappa (TileMapInfo.json). Tedd ezt a mappát a Tiles mellé.", 1);
+            Console.WriteLine("Mod: " + modRoot);
+            Console.WriteLine("Térképképek: " + tiles);
+            var icons = Logos.PackIcons(modRoot);
+            var mapper = new TsMapper(gameDir, new List<Mod> { new Mod(icons) { Load = true } });
+            mapper.Parse();
+            if (mapper.Roads.Count == 0) return Finish("Nem sikerült a térképet beolvasni.", 1);
+            var written = Logos.WriteIcons(mapper, Path.Combine(tiles, "logos.bin"));
+            Console.WriteLine(written + " kiolvasva. Jön a régi logók eltüntetése a képekről...");
+            var cleaned = Logos.CleanTiles(mapper, tiles, Path.Combine(folder, "Eredeti_kepek"), args.Contains("--mindenkepp"));
+            Thread.Sleep(500);
+            return Finish($"KÉSZ: {written}, {cleaned}", 0);
+        }
+
+        private static string FindTiles(string folder)
+        {
+            for (var at = new DirectoryInfo(folder); at != null; at = at.Parent)
+                foreach (var candidate in new[] { at.FullName, Path.Combine(at.FullName, "Tiles") })
+                    if (File.Exists(Path.Combine(candidate, "TileMapInfo.json"))) return candidate;
+            return null;
         }
 
         private static int Finish(string message, int code)
