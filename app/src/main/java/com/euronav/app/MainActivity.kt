@@ -181,14 +181,14 @@ private fun App() {
     LaunchedEffect(host) { navigator.loadLogos(host) }
 
     // Kameránként egyszer szól; ha a közelében is gyorsan hajtunk, még egyszer.
-    val camera = navigator.cameraDistance.takeIf { link == Link.LIVE }
-    LaunchedEffect(camera != null, navigator.cameraNumber) {
-        if (camera != null && telemetry.speedKmh > 5 && voice != VoiceMode.MUTE) {
+    val speedCamera = navigator.cameraDistance.takeIf { link == Link.LIVE }
+    LaunchedEffect(speedCamera != null, navigator.cameraNumber) {
+        if (speedCamera != null && telemetry.speedKmh > 5 && voice != VoiceMode.MUTE) {
             cameraAlarm()
             speaker.say(Phrase(cameraText(telemetry)))
         }
     }
-    val cameraDanger = camera != null && camera < 250 && isSpeeding(telemetry)
+    val cameraDanger = speedCamera != null && speedCamera < 250 && isSpeeding(telemetry)
     LaunchedEffect(cameraDanger) {
         if (cameraDanger && voice != VoiceMode.MUTE) {
             cameraAlarm()
