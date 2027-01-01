@@ -12,6 +12,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
@@ -124,6 +126,38 @@ private fun App() {
             onLink = { link = it },
         )
     }
+    // A másik játékos a saját hídján keresztül, ugyanazon a helyi hálózaton.
+    var friendHost by remember { mutableStateOf(prefs.getString("friendHost", "") ?: "") }
+    var friendName by remember { mutableStateOf(prefs.getString("friendName", "") ?: "") }
+    var friend by remember { mutableStateOf<Telemetry?>(null) }
+    var friendLink by remember { mutableStateOf(Link.DISCONNECTED) }
+    var showFriend by remember { mutableStateOf(false) }
+    val friendMotion = remember { Motion() }
+    val friendFrames = remember { intArrayOf(0) }
+    val friendClient = remember {
+        BridgeClient(
+            onFrame = {
+                if (hasPlace(it)) {
+                    friendMotion.add(if (it.sentMs > 0) it.sentMs.toDouble() else it.receivedMs, it.receivedMs, it.x, it.z, it.heading)
+                    if (friendFrames[0]++ % 8 == 0 || friend == null) {
+                        friend = it
+                        if (link == Link.LIVE) navigator.friendAt(it, telemetry)
+                    }
+                } else {
+                    friend = null
+                }
+            },
+            onLink = {
+                friendLink = it
+                if (it != Link.LIVE) friend = null
+            },
+        )
+    }
+    DisposableEffect(friendHost, host) {
+        // A saját gép címe ide tévedésből kerülne: magunkat ne mutassuk másik játékosként.
+        friendClient.connect(if (friendHost == host) "" else friendHost)
+        onDispose { friendClient.close() }
+    }
     // A kijelző minden képkockájára: hol jár a kamion, és mennyire kell közelíteni.
     LaunchedEffect(Unit) {
         var before = 0L
@@ -132,6 +166,7 @@ private fun App() {
                 val seconds = (now - before) / 1e9
                 before = now
                 motion.at(now / 1e6)?.let { camera.pose = it }
+                camera.friend = if (friend == null) null else friendMotion.at(now / 1e6)
                 if (speedZoom && !manualZoom && freeView == null) {
                     camera.unitsPerDp = approachZoom(camera.unitsPerDp, zoomForSpeed(telemetry.speedKmh), seconds)
                 }
@@ -142,6 +177,7 @@ private fun App() {
         WifiMonitor(context.applicationContext) {
             wifi = it
             client.reconnectNow()
+            friendClient.reconnectNow()
         }
     }
     DisposableEffect(Unit) {
@@ -199,6 +235,9 @@ private fun App() {
     val restOver = telemetry.restMinutes <= 0
     LaunchedEffect(navigator.restNeed, restOver) {
         restText(navigator.restNeed, telemetry.restMinutes)?.let { warn(it) }
+    }
+    LaunchedEffect(navigator.fuelNotice) {
+        navigator.fuelNotice?.let { warn(it.text) }
     }
     LaunchedEffect(navigator.arrived) {
         if (navigator.arrived && voice == VoiceMode.ALL) speaker.say(Phrase("Megérkeztél."))
@@ -264,7 +303,31 @@ private fun App() {
                 freeView = null
                 manualZoom = false
             },
+            friend = friend,
+            friendName = friendName.ifBlank { "Társ" },
+            onFriend = { showFriend = true },
         )
+        friend?.takeIf { showFriend }?.let { other ->
+            val name = friendName.ifBlank { "Társ" }
+            val following = navigator.destination?.friend == true
+            FriendDialog(
+                name = name,
+                friend = other,
+                me = telemetry,
+                cities = tiles.cities,
+                following = following,
+                onFollow = {
+                    navigator.goTo(if (following) null else Destination(name, other.x, other.z, friend = true))
+                    showFriend = false
+                    freeView = null
+                },
+                onShow = {
+                    freeView = FreeView(other.x, other.z, camera.pose.heading)
+                    showFriend = false
+                },
+                onDismiss = { showFriend = false },
+            )
+        }
         if (showPicker) {
             DestinationPicker(
                 telemetry = telemetry,
@@ -299,8 +362,14 @@ private fun App() {
                 mode = mode,
                 speedZoom = speedZoom,
                 speaker = speaker,
+                friendHost = friendHost,
+                friendName = friendName,
+                friendLink = friendLink,
                 onDismiss = { showSettings = false },
-                onSave = { newHost, newMode, newSpeedZoom ->
+                onSave = { newHost, newMode, newSpeedZoom, newFriendHost, newFriendName ->
+                    friendHost = newFriendHost
+                    friendName = newFriendName
+                    prefs.edit().putString("friendHost", newFriendHost).putString("friendName", newFriendName).apply()
                     speedZoom = newSpeedZoom
                     manualZoom = false
                     prefs.edit().putBoolean("speedZoom", newSpeedZoom).apply()
@@ -358,19 +427,24 @@ private fun SettingsDialog(
     mode: ThemeMode,
     speedZoom: Boolean,
     speaker: Speaker,
+    friendHost: String,
+    friendName: String,
+    friendLink: Link,
     onDismiss: () -> Unit,
-    onSave: (String, ThemeMode, Boolean) -> Unit,
+    onSave: (String, ThemeMode, Boolean, String, String) -> Unit,
 ) {
     val context = LocalContext.current
     val version = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty() }
     var draftHost by remember { mutableStateOf(host) }
     var draftMode by remember { mutableStateOf(mode) }
+    var draftFriendHost by remember { mutableStateOf(friendHost) }
+    var draftFriendName by remember { mutableStateOf(friendName) }
     var draftZoom by remember { mutableStateOf(speedZoom) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Beállítások · v$version") },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 OutlinedTextField(
                     value = draftHost,
                     onValueChange = { draftHost = it },
@@ -393,6 +467,28 @@ private fun SettingsDialog(
                     Checkbox(checked = draftZoom, onCheckedChange = { draftZoom = it })
                     Text("Sebességfüggő nagyítás")
                 }
+                OutlinedTextField(
+                    value = draftFriendName,
+                    onValueChange = { draftFriendName = it },
+                    label = { Text("Másik játékos neve") },
+                    singleLine = true,
+                )
+                OutlinedTextField(
+                    value = draftFriendHost,
+                    onValueChange = { draftFriendHost = it },
+                    label = { Text("A másik gép IP-címe (üres: nincs)") },
+                    singleLine = true,
+                )
+                if (friendHost.isNotBlank()) {
+                    Text(
+                        when {
+                            friendHost == host -> "Ez a saját géped címe, a másikét add meg."
+                            friendLink == Link.LIVE -> "A másik játékos gépe: kapcsolódva."
+                            friendLink == Link.WAITING_FOR_GAME -> "A másik gép elérhető, de nem jön adat a játékából."
+                            else -> "A másik gép most nem érhető el. Ott is futnia kell a játéknak és a hídnak."
+                        },
+                    )
+                }
                 when (speaker.state) {
                     SpeechState.STARTING, SpeechState.READY -> Unit
                     SpeechState.NO_ENGINE -> Text("Ezen a telefonon nincs beszédfelolvasó.")
@@ -408,7 +504,7 @@ private fun SettingsDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { onSave(cleanHost(draftHost), draftMode, draftZoom) }) { Text("Mentés") }
+            TextButton(onClick = { onSave(cleanHost(draftHost), draftMode, draftZoom, cleanHost(draftFriendHost), draftFriendName.trim()) }) { Text("Mentés") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Mégse") } },
     )

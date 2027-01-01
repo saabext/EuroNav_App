@@ -20,8 +20,17 @@ data class Place(val kind: PlaceKind, val x: Double, val z: Double)
 /**
  * A felhasználó által választott vagy a játék GPS-éből átvett cél.
  * @param pickup egy elfogadott fuvar rakományáért megyünk
+ * @param fuel fogytán lévő üzemanyag miatt betervezett kút
+ * @param friend a másik játékos; a cél vele együtt mozog
  */
-data class Destination(val name: String, val x: Double, val z: Double, val pickup: Boolean = false)
+data class Destination(
+    val name: String,
+    val x: Double,
+    val z: Double,
+    val pickup: Boolean = false,
+    val fuel: Boolean = false,
+    val friend: Boolean = false,
+)
 
 /** Ilyen közel kell lennie a felvételi cégnek a kijelölt ponthoz. */
 private const val PICKUP_AT_COMPANY = 400.0

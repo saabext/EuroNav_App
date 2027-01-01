@@ -11,5 +11,7 @@ import androidx.compose.runtime.setValue
  */
 class MapCamera {
     var pose by mutableStateOf(Pose())
+    /** A másik játékos kamionja; null, ha épp nincs róla adat. */
+    var friend by mutableStateOf<Pose?>(null)
     var unitsPerDp by mutableDoubleStateOf(1.0)
 }

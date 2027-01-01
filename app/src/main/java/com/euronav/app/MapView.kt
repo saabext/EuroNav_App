@@ -42,7 +42,14 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.floor
@@ -85,10 +92,12 @@ fun MapView(
     logos: Map<String, ImageBitmap>,
     places: List<Place>,
     destination: Destination?,
+    friendName: String,
     /** Hosszú nyomás a térkép egy pontján. */
     onMark: (Double, Double) -> Unit,
 ) {
     // A mozdulatfigyelő nem indul újra minden kerettel, ezért a friss értékeket így éri el.
+    val textMeasurer = rememberTextMeasurer()
     val currentView by rememberUpdatedState(freeView)
     val currentPlaces by rememberUpdatedState(places)
     val currentMark by rememberUpdatedState(onMark)
@@ -259,6 +268,8 @@ fun MapView(
             if (route != null) {
                 drawRoute(visibleRoute(route, routeSegment, truck, centerX, centerZ, bearing, unitsPerPx, view, 2f * density), view, density)
             }
+            val friend = camera.friend
+            if (friend != null) truckArrow(friend, centerX, centerZ, bearing, unitsPerPx, view, 20f * density, Color(0xFF3CCB7F), Color(0xFF14824A))
             truckArrow(truck, centerX, centerZ, bearing, unitsPerPx, view, 22f * density)
 
             signs?.near(centerX, centerZ, reach.toDouble()).orEmpty()
@@ -347,6 +358,28 @@ fun MapView(
                 destinationPin(Offset(view.screenX(right, forward), view.screenY(forward)), density)
             }
 
+            if (friend != null) onScreen(friend.x, friend.z)?.let { (right, forward) ->
+                val text = textMeasurer.measure(
+                    friendName,
+                    TextStyle(Color.White, 14.sp, FontWeight.Bold),
+                    overflow = TextOverflow.Ellipsis,
+                    maxLines = 1,
+                    constraints = Constraints(maxWidth = (140 * density).toInt()),
+                )
+                val pad = 7f * density
+                val corner = Offset(
+                    view.screenX(right, forward) - text.size.width / 2f,
+                    view.screenY(forward) - 34f * density * view.scale(forward).coerceAtLeast(0.5f) - text.size.height,
+                )
+                drawRoundRect(
+                    FriendGreen,
+                    Offset(corner.x - pad, corner.y - pad / 3),
+                    Size(text.size.width + 2 * pad, text.size.height + pad * 2 / 3),
+                    CornerRadius(9f * density),
+                )
+                drawText(text, topLeft = corner)
+            }
+
             // Pára a horizont felé: elfedi a térkép szélét, és mélységet ad.
             val haze = if (night) Color(0xFF0B1120) else Color(0xFFA7B6CF)
             drawRect(
@@ -409,6 +442,8 @@ private fun DrawScope.truckArrow(
     unitsPerPx: Double,
     view: Perspective,
     s: Float,
+    left: Color = Color(0xFFFFAB4A),
+    rightSide: Color = Color(0xFFE07A10),
 ) {
     val dx = (truck.x - centerX) / unitsPerPx
     val dz = (truck.z - centerZ) / unitsPerPx
@@ -433,8 +468,8 @@ private fun DrawScope.truckArrow(
     val outline = floatArrayOf(0f, 2.3f, 1f, -1.15f, 0f, -0.55f, -1f, -1.15f)
     drawPath(shape(*outline, shiftRight = 0.12f, shiftBack = 0.35f), Color(0x66000000))
     drawPath(shape(*outline), Color.White, style = Stroke(s * 0.22f, join = StrokeJoin.Round))
-    drawPath(shape(0f, 2.3f, -1f, -1.15f, 0f, -0.55f), Color(0xFFFFAB4A))
-    drawPath(shape(0f, 2.3f, 1f, -1.15f, 0f, -0.55f), Color(0xFFE07A10))
+    drawPath(shape(0f, 2.3f, -1f, -1.15f, 0f, -0.55f), left)
+    drawPath(shape(0f, 2.3f, 1f, -1.15f, 0f, -0.55f), rightSide)
 }
 
 /** A hátralévő útvonal kék szalagja; a kompszakasz szaggatott. */

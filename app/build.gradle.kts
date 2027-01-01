@@ -12,8 +12,8 @@ android {
         applicationId = "com.euronav.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 23
-        versionName = "0.19.0"
+        versionCode = 26
+        versionName = "0.22.0"
     }
 
     buildFeatures { compose = true }
