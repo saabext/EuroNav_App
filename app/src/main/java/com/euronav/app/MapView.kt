@@ -33,6 +33,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.graphicsLayer
@@ -69,7 +71,7 @@ private fun visibleUntil(kind: SignKind): Double = when (kind) {
 /** Döntött, menetirányba forgó térkép a kamionnal. */
 @Composable
 fun MapView(
-    telemetry: Telemetry,
+    camera: MapCamera,
     tiles: TileStore,
     details: MapDetails,
     graph: RoadGraph?,
@@ -77,7 +79,6 @@ fun MapView(
     route: Route?,
     routeSegment: Int,
     night: Boolean,
-    unitsPerDp: Double,
     freeView: FreeView?,
     onFreeView: (FreeView) -> Unit,
     onZoomBy: (Float) -> Unit,
@@ -87,11 +88,8 @@ fun MapView(
     /** Hosszú nyomás a térkép egy pontján. */
     onMark: (Double, Double) -> Unit,
 ) {
-    val colors = palette(night)
     // A mozdulatfigyelő nem indul újra minden kerettel, ezért a friss értékeket így éri el.
-    val currentTelemetry by rememberUpdatedState(telemetry)
     val currentView by rememberUpdatedState(freeView)
-    val currentScale by rememberUpdatedState(unitsPerDp)
     val currentPlaces by rememberUpdatedState(places)
     val currentMark by rememberUpdatedState(onMark)
     BoxWithConstraints(
@@ -111,13 +109,13 @@ fun MapView(
                         last = shown
                         seen = shown
                     }
-                    val start = last ?: currentTelemetry.let { FreeView(it.x, it.z, it.heading) }
+                    val start = last ?: camera.pose.let { FreeView(it.x, it.z, it.heading) }
                     val tilt = cos(Math.toRadians(Perspective.TILT_DEGREES))
                     val next = start.moved(
                         panX = pan.x.toDouble(),
                         panY = pan.y / tilt,
                         rotationDegrees = rotation.toDouble(),
-                        unitsPerPx = currentScale / density,
+                        unitsPerPx = camera.unitsPerDp / density,
                     )
                     last = next
                     onFreeView(next)
@@ -127,14 +125,15 @@ fun MapView(
                 detectTapGestures(onLongPress = { at ->
                     val view = Perspective(size.width.toFloat(), size.height.toFloat())
                     val (right, forward) = view.groundAt(at.x, at.y) ?: return@detectTapGestures
-                    val scale = currentScale / density
-                    val eye = currentView ?: currentTelemetry.let { FreeView(it.x, it.z, it.heading) }
+                    val unitsPerDp = camera.unitsPerDp
+                    val scale = unitsPerDp / density
+                    val eye = currentView ?: camera.pose.let { FreeView(it.x, it.z, it.heading) }
                     val x = eye.x + (right * cos(eye.bearing) + forward * sin(eye.bearing)) * scale
                     val z = eye.z + (right * sin(eye.bearing) - forward * cos(eye.bearing)) * scale
                     // Ikonra (vagy közvetlenül mellé) nyomva maga a hely a cél; az ikon a helye fölött áll.
-                    val near = currentPlaces.takeIf { currentScale <= PLACES_UNTIL }.orEmpty()
+                    val near = currentPlaces.takeIf { unitsPerDp <= PLACES_UNTIL }.orEmpty()
                         .minByOrNull { hypot(it.x - x, it.z - z) }
-                        ?.takeIf { hypot(it.x - x, it.z - z) < 36 * currentScale / view.scale(forward) }
+                        ?.takeIf { hypot(it.x - x, it.z - z) < 36 * unitsPerDp / view.scale(forward) }
                     currentMark(near?.x ?: x, near?.z ?: z)
                 })
             },
@@ -160,6 +159,8 @@ fun MapView(
         ) {
             Canvas(Modifier.fillMaxSize()) {
                 tiles.version // olvasás: új csempénél újrarajzol
+                val truck = camera.pose
+                val unitsPerDp = camera.unitsPerDp
                 val info = tiles.info ?: return@Canvas
                 val anchor = Offset(size.width / 2f, size.height * anchorFraction)
                 val unitsPerPx = unitsPerDp / density
@@ -170,9 +171,9 @@ fun MapView(
                 val zoom = info.zoomForView(unitsPerPx, sharpRadius, MAX_TILES)
                 val spanX = info.tileSpanX(zoom)
                 val spanY = info.tileSpanY(zoom)
-                val centerX = freeView?.x ?: telemetry.x
-                val centerZ = freeView?.z ?: telemetry.z
-                val bearing = freeView?.bearing ?: telemetry.heading
+                val centerX = freeView?.x ?: truck.x
+                val centerZ = freeView?.z ?: truck.z
+                val bearing = freeView?.bearing ?: truck.heading
                 val last = (1 shl zoom) - 1
                 val fromX = floor((centerX - radius - info.x1) / spanX).toInt().coerceIn(0, last)
                 val toX = floor((centerX + radius - info.x1) / spanX).toInt().coerceIn(0, last)
@@ -226,51 +227,40 @@ fun MapView(
                         val image = tiles.get(coarse, px, py) ?: continue
                         val left = anchor.x + (info.x1 + px * coarseSpanX - centerX) / unitsPerPx
                         val top = anchor.y + (info.y1 + py * coarseSpanY - centerZ) / unitsPerPx
-                        drawImage(image, dstOffset = IntOffset(floor(left).toInt(), floor(top).toInt()), dstSize = coarseSize, colorFilter = filter)
+                        translate(left.toFloat(), top.toFloat()) { drawImage(image, dstSize = coarseSize, colorFilter = filter) }
                     }
                     if (step > 0 && !details.coversTiles(unitsPerDp)) for ((tx, ty) in visible) {
                         val left = anchor.x + (info.x1 + tx * spanX - centerX) / unitsPerPx
                         val top = anchor.y + (info.y1 + ty * spanY - centerZ) / unitsPerPx
-                        val offset = IntOffset(floor(left).toInt(), floor(top).toInt())
-                        val target = IntSize(width, height)
                         val image = tiles.get(zoom, tx, ty) ?: continue
-                        drawImage(image, dstOffset = offset, dstSize = target, colorFilter = filter)
+                        translate(left.toFloat(), top.toFloat()) { drawImage(image, dstSize = IntSize(width, height), colorFilter = filter) }
                     }
                 }
 
-                withTransform({
-                    rotate(-Math.toDegrees(bearing).toFloat(), anchor)
-                }) {
-                    details.draw(this, graph, night, anchor, centerX, centerZ, bearing, unitsPerPx, unitsPerDp, view)
-                }
-
-                if (route != null) {
-                    withTransform({
-                        rotate(-Math.toDegrees(bearing).toFloat(), anchor)
-                    }) {
-                        drawRoute(route, routeSegment, telemetry, anchor, centerX, centerZ, unitsPerPx, radius, density)
+                rotate(-Math.toDegrees(bearing).toFloat(), anchor) {
+                    drawIntoCanvas {
+                        details.draw(
+                            it.nativeCanvas, graph, night, anchor.x, anchor.y, centerX, centerZ, bearing, unitsPerDp, density, view,
+                        )
                     }
                 }
-
-                val truck = Offset(
-                    (anchor.x + (telemetry.x - centerX) / unitsPerPx).toFloat(),
-                    (anchor.y + (telemetry.z - centerZ) / unitsPerPx).toFloat(),
-                )
-                // A nyíl a térképpel együtt fordul, ezen belül a kamion saját irányába áll.
-                withTransform({
-                    rotate(-Math.toDegrees(bearing).toFloat(), anchor)
-                    rotate(Math.toDegrees(telemetry.heading).toFloat(), truck)
-                }) { truckArrow(truck, 22f * density) }
             }
         }
 
         // Az ikonok nem fekszenek a térképre, hanem a helyük fölött állnak, és a távolban kisebbek.
         Canvas(Modifier.fillMaxSize()) {
+            val truck = camera.pose
+            val unitsPerDp = camera.unitsPerDp
             val unitsPerPx = unitsPerDp / density
-            val centerX = freeView?.x ?: telemetry.x
-            val centerZ = freeView?.z ?: telemetry.z
-            val bearing = freeView?.bearing ?: telemetry.heading
+            val centerX = freeView?.x ?: truck.x
+            val centerZ = freeView?.z ?: truck.z
+            val bearing = freeView?.bearing ?: truck.heading
             val reach = hypot(halfWidth, view.ahead) * unitsPerPx
+            if (route != null) {
+                drawRoute(visibleRoute(route, routeSegment, truck, centerX, centerZ, bearing, unitsPerPx, view, 2f * density), view, density)
+            }
+            truckArrow(truck, centerX, centerZ, bearing, unitsPerPx, view, 22f * density)
+
             signs?.near(centerX, centerZ, reach.toDouble()).orEmpty()
                 .filter { unitsPerDp <= visibleUntil(it.kind) }
                 .map { sign ->
@@ -371,15 +361,17 @@ fun MapView(
     }
 }
 
+private val symbolPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+    textAlign = android.graphics.Paint.Align.CENTER
+}
+
 /** Szerviz, garázs, kút és társaik: fehér korongon a jelük. */
 private fun DrawScope.placeBadge(center: Offset, radius: Float, symbol: String) {
     drawCircle(Color(0xFF1558C0), radius, center)
     drawCircle(Color.White, radius * 0.86f, center)
     drawIntoCanvas {
-        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-            textSize = radius * 1.05f
-            textAlign = android.graphics.Paint.Align.CENTER
-        }
+        val paint = symbolPaint
+        paint.textSize = radius * 1.05f
         it.nativeCanvas.drawText(symbol, center.x, center.y - (paint.ascent() + paint.descent()) / 2, paint)
     }
 }
@@ -402,83 +394,74 @@ private fun DrawScope.destinationPin(tip: Offset, density: Float) {
 /** A térképképek alapszíne; ez látszik, amíg nincs csempe. */
 private fun mapGround(night: Boolean) = if (night) Color(0xFF20253D) else Color(0xFF484E66)
 
-/** Térhatású nyíl: árnyék, világosabb bal és sötétebb jobb oldal. */
-private fun DrawScope.truckArrow(at: Offset, s: Float) {
-    fun half(side: Float) = Path().apply {
-        moveTo(at.x, at.y - s * 2.3f)
-        lineTo(at.x + side * s, at.y + s * 1.15f)
-        lineTo(at.x, at.y + s * 0.55f)
-        close()
-    }
-    val outline = Path().apply {
-        moveTo(at.x, at.y - s * 2.3f)
-        lineTo(at.x + s, at.y + s * 1.15f)
-        lineTo(at.x, at.y + s * 0.55f)
-        lineTo(at.x - s, at.y + s * 1.15f)
-        close()
-    }
-    withTransform({ translate(s * 0.12f, s * 0.35f) }) { drawPath(outline, Color(0x66000000)) }
-    drawPath(outline, Color.White, style = Stroke(s * 0.3f, join = StrokeJoin.Round))
-    drawPath(half(-1f), Color(0xFFFFAB4A))
-    drawPath(half(1f), Color(0xFFE07A10))
+private fun polygon(corners: FloatArray) = Path().apply {
+    moveTo(corners[0], corners[1])
+    for (i in 2 until corners.size step 2) lineTo(corners[i], corners[i + 1])
+    close()
 }
 
-/** A hátralévő útvonal kék vonala; a kompszakasz szaggatott. */
-private fun DrawScope.drawRoute(
-    route: Route,
-    segment: Int,
-    telemetry: Telemetry,
-    anchor: Offset,
+/** Térhatású nyíl a talajra fektetve: árnyék, világosabb bal és sötétebb jobb oldal. */
+private fun DrawScope.truckArrow(
+    truck: Pose,
     centerX: Double,
     centerZ: Double,
+    bearing: Double,
     unitsPerPx: Double,
-    radius: Double,
-    density: Float,
+    view: Perspective,
+    s: Float,
 ) {
-    fun screen(x: Double, z: Double) = Offset(
-        (anchor.x + (x - centerX) / unitsPerPx).toFloat(),
-        (anchor.y + (z - centerZ) / unitsPerPx).toFloat(),
-    )
+    val dx = (truck.x - centerX) / unitsPerPx
+    val dz = (truck.z - centerZ) / unitsPerPx
+    val right = (dx * cos(bearing) + dz * sin(bearing)).toFloat()
+    val forward = (dx * sin(bearing) - dz * cos(bearing)).toFloat()
+    if (!view.isVisible(right, forward, s * 3)) return
+    val turn = truck.heading - bearing
+    val c = cos(turn).toFloat()
+    val n = sin(turn).toFloat()
 
-    val road = Path()
-    val water = Path()
-    var last = screen(telemetry.x, telemetry.z)
-    var drawing: Path? = null
-    val minStep = 3f * density
-    for (i in segment + 1 until route.size) {
-        val x = route.x(i).toDouble()
-        val z = route.z(i).toDouble()
-        val point = screen(x, z)
-        val isWater = route.ferry[i - 1]
-        val visible = abs(x - centerX) < radius * 1.5 && abs(z - centerZ) < radius * 1.5
-        val previousVisible = abs(route.x(i - 1) - centerX) < radius * 1.5 && abs(route.z(i - 1) - centerZ) < radius * 1.5
-        if (!visible && !previousVisible && !isWater) {
-            drawing = null
-            last = point
+    /** A nyíl saját rendszerében (jobbra, előre) megadott pontok a képernyőn. */
+    fun shape(vararg points: Float, shiftRight: Float = 0f, shiftBack: Float = 0f) = polygon(
+        FloatArray(points.size).also { out ->
+            for (i in points.indices step 2) {
+                val r = right + points[i] * s * c + points[i + 1] * s * n + shiftRight * s
+                val f = forward - points[i] * s * n + points[i + 1] * s * c - shiftBack * s
+                out[i] = view.screenX(r, f)
+                out[i + 1] = view.screenY(f)
+            }
+        },
+    )
+    val outline = floatArrayOf(0f, 2.3f, 1f, -1.15f, 0f, -0.55f, -1f, -1.15f)
+    drawPath(shape(*outline, shiftRight = 0.12f, shiftBack = 0.35f), Color(0x66000000))
+    drawPath(shape(*outline), Color.White, style = Stroke(s * 0.22f, join = StrokeJoin.Round))
+    drawPath(shape(0f, 2.3f, -1f, -1.15f, 0f, -0.55f), Color(0xFFFFAB4A))
+    drawPath(shape(0f, 2.3f, 1f, -1.15f, 0f, -0.55f), Color(0xFFE07A10))
+}
+
+/** A hátralévő útvonal kék szalagja; a kompszakasz szaggatott. */
+private fun DrawScope.drawRoute(pieces: List<RoutePiece>, view: Perspective, density: Float) {
+    for (piece in pieces) if (!piece.ferry) drawPath(polygon(piece.ribbon(5f * density, view)), Color(0xFF0B3D91))
+    for (piece in pieces) {
+        if (!piece.ferry) {
+            drawPath(polygon(piece.ribbon(3.5f * density, view)), Color(0xFF2B7BFF))
             continue
         }
-        // Az egymásra torlódó pontokat kihagyjuk.
-        if (drawing != null && !isWater && (point - last).getDistance() < minStep && i < route.size - 1) continue
-        val target = if (isWater) water else road
-        if (drawing !== target) {
-            target.moveTo(last.x, last.y)
-            drawing = target
+        val line = Path()
+        for (i in 0 until piece.size) {
+            val forward = piece.points[2 * i + 1]
+            val x = view.screenX(piece.points[2 * i], forward)
+            val y = view.screenY(forward)
+            if (i == 0) line.moveTo(x, y) else line.lineTo(x, y)
         }
-        target.lineTo(point.x, point.y)
-        last = point
+        drawPath(
+            line,
+            Color(0xFF2B7BFF),
+            style = Stroke(
+                width = 4f * density,
+                cap = StrokeCap.Round,
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f * density, 10f * density)),
+            ),
+        )
     }
-    val round = StrokeCap.Round
-    drawPath(road, Color(0xFF0B3D91), style = Stroke(width = 10f * density, cap = round, join = StrokeJoin.Round))
-    drawPath(road, Color(0xFF2B7BFF), style = Stroke(width = 7f * density, cap = round, join = StrokeJoin.Round))
-    drawPath(
-        water,
-        Color(0xFF2B7BFF),
-        style = Stroke(
-            width = 5f * density,
-            cap = round,
-            pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f * density, 10f * density)),
-        ),
-    )
 }
 
 private fun DrawScope.trafficLight(center: Offset, density: Float) {

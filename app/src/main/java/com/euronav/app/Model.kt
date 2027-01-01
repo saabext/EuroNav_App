@@ -28,6 +28,10 @@ data class Telemetry(
     /** null, ha a híd régebbi, és ezt nem küldi. */
     val cargoLoaded: Boolean? = null,
     val paused: Boolean = false,
+    /** A számítógép órája a kiolvasáskor (ms); 0, ha a híd nem küldi. */
+    val sentMs: Long = 0,
+    /** A telefon órája a beérkezéskor (ms). */
+    val receivedMs: Double = 0.0,
 )
 
 /** Kis tűréssel a korlátozás felett haladunk-e. */

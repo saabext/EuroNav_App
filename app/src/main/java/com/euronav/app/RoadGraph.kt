@@ -744,9 +744,14 @@ internal class IntList {
     }
 }
 
-private class FloatList {
+internal class FloatList {
     private var data = FloatArray(1024)
-    private var size = 0
+    var size = 0
+        private set
+
+    fun clear() {
+        size = 0
+    }
 
     fun add(a: Float, b: Float) {
         if (size + 2 > data.size) data = data.copyOf(data.size * 2)

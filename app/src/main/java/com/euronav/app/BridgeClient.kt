@@ -85,7 +85,8 @@ class BridgeClient(
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
-                val frame = parse(text)
+                val received = System.nanoTime() / 1e6
+                val frame = parse(text)?.copy(receivedMs = received)
                 post(current) {
                     lastMessageAt = SystemClock.elapsedRealtime()
                     if (frame == null) {
@@ -150,6 +151,7 @@ class BridgeClient(
             trailerAttached = root.optJSONObject("trailer")?.optBoolean("attached", false) ?: false,
             cargoLoaded = if (job.has("cargoLoaded")) job.optBoolean("cargoLoaded") else null,
             paused = root.optBoolean("gamePaused", false),
+            sentMs = root.optLong("timestamp", 0),
         )
     } catch (e: Exception) {
         null

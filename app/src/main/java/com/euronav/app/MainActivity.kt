@@ -29,6 +29,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.clickable
@@ -42,7 +43,19 @@ class MainActivity : ComponentActivity() {
         // A hangerőgombok akkor is a navigáció hangját állítsák, amikor épp nem beszél.
         volumeControlStream = AudioManager.STREAM_MUSIC
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        useFastestDisplayMode()
         setContent { App() }
+    }
+
+    /** A térkép simább mozgásához a kijelző legnagyobb képfrissítését kérjük, változatlan felbontással. */
+    private fun useFastestDisplayMode() {
+        @Suppress("DEPRECATION")
+        val display = windowManager.defaultDisplay
+        val now = display.mode
+        val best = display.supportedModes
+            .filter { it.physicalWidth == now.physicalWidth && it.physicalHeight == now.physicalHeight }
+            .maxByOrNull { it.refreshRate } ?: return
+        window.attributes = window.attributes.apply { preferredDisplayModeId = best.modeId }
     }
 }
 
@@ -54,11 +67,12 @@ private fun App() {
     var mode by remember {
         mutableStateOf(ThemeMode.entries.firstOrNull { it.name == prefs.getString("mode", null) } ?: ThemeMode.AUTO)
     }
-    var unitsPerDp by remember { mutableStateOf(1.0) }
+    val camera = remember { MapCamera() }
+    val motion = remember { Motion() }
     var speedZoom by remember { mutableStateOf(prefs.getBoolean("speedZoom", true)) }
     // Kézi nagyítás után a sebességfüggő szünetel, amíg a ➤ gombbal vissza nem kapcsolják.
     var manualZoom by remember { mutableStateOf(false) }
-    val lastFrameAt = remember { longArrayOf(0L) }
+    val frames = remember { intArrayOf(0) }
     var freeView by remember { mutableStateOf<FreeView?>(null) }
     var telemetry by remember { mutableStateOf(Telemetry()) }
     var link by remember { mutableStateOf(Link.DISCONNECTED) }
@@ -70,7 +84,7 @@ private fun App() {
     val scope = rememberCoroutineScope()
     val tiles = remember { TileStore(context.applicationContext, scope) }
     val navigator = remember { Navigator(context.applicationContext, scope) }
-    val details = remember { MapDetails(context.applicationContext) }
+    val details = remember { MapDetails(context.applicationContext, scope) }
     var voice by remember {
         mutableStateOf(VoiceMode.entries.firstOrNull { it.name == prefs.getString("voice", null) } ?: VoiceMode.ALL)
     }
@@ -95,13 +109,10 @@ private fun App() {
     val client = remember {
         BridgeClient(
             onFrame = {
-                telemetry = it
-                val now = SystemClock.elapsedRealtime()
-                val seconds = (now - lastFrameAt[0]) / 1000.0
-                lastFrameAt[0] = now
-                if (speedZoom && !manualZoom && freeView == null) {
-                    unitsPerDp = approachZoom(unitsPerDp, zoomForSpeed(it.speedKmh), seconds)
-                }
+                val sent = if (it.sentMs > 0) it.sentMs.toDouble() else it.receivedMs
+                motion.add(sent, it.receivedMs, it.x, it.z, it.heading)
+                // A kiírt számoknak elég a fele ilyen sűrűn frissülni; a térkép a saját ütemében mozog.
+                if (frames[0]++ % 2 == 0 || it.paused != telemetry.paused) telemetry = it
                 navigator.update(it, tiles.cities)
                 if (!it.paused) {
                     val phrase = voiceGuide.update(
@@ -112,6 +123,20 @@ private fun App() {
             },
             onLink = { link = it },
         )
+    }
+    // A kijelző minden képkockájára: hol jár a kamion, és mennyire kell közelíteni.
+    LaunchedEffect(Unit) {
+        var before = 0L
+        while (true) {
+            withFrameNanos { now ->
+                val seconds = (now - before) / 1e9
+                before = now
+                motion.at(now / 1e6)?.let { camera.pose = it }
+                if (speedZoom && !manualZoom && freeView == null) {
+                    camera.unitsPerDp = approachZoom(camera.unitsPerDp, zoomForSpeed(telemetry.speedKmh), seconds)
+                }
+            }
+        }
     }
     val monitor = remember {
         WifiMonitor(context.applicationContext) {
@@ -205,14 +230,14 @@ private fun App() {
             navigator = navigator,
             details = details,
             night = night,
-            unitsPerDp = unitsPerDp,
+            camera = camera,
             onZoomIn = {
                 manualZoom = true
-                unitsPerDp = (unitsPerDp / 1.4).coerceAtLeast(CLOSEST_ZOOM)
+                camera.unitsPerDp = (camera.unitsPerDp / 1.4).coerceAtLeast(CLOSEST_ZOOM)
             },
             onZoomOut = {
                 manualZoom = true
-                unitsPerDp = (unitsPerDp * 1.4).coerceAtMost(WIDEST_ZOOM)
+                camera.unitsPerDp = (camera.unitsPerDp * 1.4).coerceAtMost(WIDEST_ZOOM)
             },
             onSettings = { showSettings = true },
             onDestination = { showPicker = true },
@@ -232,7 +257,7 @@ private fun App() {
             onFreeView = { freeView = it },
             onZoomBy = { factor ->
                 manualZoom = true
-                unitsPerDp = (unitsPerDp / factor).coerceIn(CLOSEST_ZOOM, WIDEST_ZOOM)
+                camera.unitsPerDp = (camera.unitsPerDp / factor).coerceIn(CLOSEST_ZOOM, WIDEST_ZOOM)
             },
             canFollow = freeView != null || (speedZoom && manualZoom),
             onFollow = {

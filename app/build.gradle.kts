@@ -12,8 +12,8 @@ android {
         applicationId = "com.euronav.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 21
-        versionName = "0.17.0"
+        versionCode = 22
+        versionName = "0.18.0"
     }
 
     buildFeatures { compose = true }
@@ -23,6 +23,10 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
+}
+
+composeCompiler {
+    enableStrongSkippingMode = true
 }
 
 dependencies {

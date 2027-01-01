@@ -49,7 +49,7 @@ fun NavigationScreen(
     navigator: Navigator,
     details: MapDetails,
     night: Boolean,
-    unitsPerDp: Double,
+    camera: MapCamera,
     onZoomIn: () -> Unit,
     onZoomOut: () -> Unit,
     onSettings: () -> Unit,
@@ -68,7 +68,7 @@ fun NavigationScreen(
     val connected = link == Link.LIVE
     var showJob by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxSize()) {
-        MapView(telemetry, tiles, details, navigator.graph, navigator.signs, navigator.route, navigator.segment, night, unitsPerDp, freeView, onFreeView, onZoomBy, navigator.logos, navigator.places, marked ?: navigator.destination, onMark)
+        MapView(camera, tiles, details, navigator.graph, navigator.signs, navigator.route, navigator.segment, night, freeView, onFreeView, onZoomBy, navigator.logos, navigator.places, marked ?: navigator.destination, onMark)
 
         Box(Modifier.fillMaxSize().safeDrawingPadding().padding(12.dp)) {
             val place = remember(tiles.cities, telemetry.x, telemetry.z) {
