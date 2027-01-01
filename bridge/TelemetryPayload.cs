@@ -120,4 +120,19 @@ public sealed class NavigationDto
     [JsonPropertyName("navigationSpeedLimit")] public double NavigationSpeedLimit { get; set; }
     [JsonPropertyName("distanceRemainingMeters")] public double DistanceRemainingMeters { get; set; }
     [JsonPropertyName("timeRemainingSeconds")] public double TimeRemainingSeconds { get; set; }
+
+    /// <summary>A játékban van cél, de a telemetria nem mondja meg, hol.</summary>
+    [JsonPropertyName("destinationNeeded")] public bool DestinationNeeded { get; set; }
+    [JsonPropertyName("destination")] public GpsDestinationDto? Destination { get; set; }
+}
+
+/// <summary>A játékban beállított GPS-cél a legfrissebb mentésből.</summary>
+public sealed class GpsDestinationDto
+{
+    [JsonPropertyName("x")] public double X { get; set; }
+    [JsonPropertyName("z")] public double Z { get; set; }
+    [JsonPropertyName("pickupCompanyId")] public string PickupCompanyId { get; set; } = string.Empty;
+    [JsonPropertyName("pickupCityId")] public string PickupCityId { get; set; } = string.Empty;
+    [JsonPropertyName("targetCompanyId")] public string TargetCompanyId { get; set; } = string.Empty;
+    [JsonPropertyName("targetCityId")] public string TargetCityId { get; set; } = string.Empty;
 }

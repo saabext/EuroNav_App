@@ -43,6 +43,8 @@ internal static class Program
         var clients = new ConcurrentDictionary<Guid, TelemetryClient>();
         using var reader = new ScsSharedMemoryReader();
         TelemetryFrameDto? latestFrame = null;
+        var finder = new DestinationFinder();
+        if (!demoMode) _ = Task.Run(() => finder.WatchAsync(cts.Token));
 
         // Background telemetry polling & WebSocket broadcast loop (20 Hz)
         var broadcastTask = Task.Run(async () =>
@@ -56,6 +58,7 @@ internal static class Program
                     var frame = reader.ReadFrame(demoMode);
                     if (frame is not null)
                     {
+                        if (!demoMode) finder.Update(frame, DateTime.UtcNow);
                         latestFrame = frame;
                         var jsonBytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(frame));
                         foreach (var (id, client) in clients)
