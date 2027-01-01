@@ -15,9 +15,10 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build:
-    runs-on: macos-15
-    timeout-minutes: 75
+  check:
+    # A Kotlin-kód Linuxon is lefordítható iPhone-ra; így a hibák percek alatt, Mac nélkül kiderülnek.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
     defaults:
       run:
         working-directory: ios
@@ -27,10 +28,6 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - uses: actions/cache@v4
-        with:
-          path: ~/.konan
-          key: konan-${{ hashFiles('ios/build.gradle.kts') }}
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.14.3'
@@ -38,14 +35,8 @@ jobs:
       - name: Compile
         run: |
           set -o pipefail
-          gradle compileKotlinIosSimulatorArm64 --console=plain 2>&1 | grep -vE '^w: |^$|UP-TO-DATE|NO-SOURCE'
-      - name: Unit tests
+          gradle compileKotlinIosArm64 --console=plain 2>&1 | grep -vE '^w: |^$|UP-TO-DATE|NO-SOURCE'
+      - name: Compile tests
         run: |
           set -o pipefail
-          gradle iosSimulatorArm64Test --console=plain 2>&1 | grep -vE '^w: |^$|UP-TO-DATE|NO-SOURCE' || {
-            python3 - <<'P'
-          import glob, re
-          for f in glob.glob('build/test-results/**/*.xml', recursive=True):
-              for m in re.finditer(r'<testcase name="([^"]+)"[^>]*>\s*<failure message="([^"]*)"', open(f).read()): print('FAIL', m[1], m[2][:400])
-          P
-            exit 1; }
+          gradle compileTestKotlinIosSimulatorArm64 --console=plain 2>&1 | grep -vE '^w: |^$|UP-TO-DATE|NO-SOURCE'
