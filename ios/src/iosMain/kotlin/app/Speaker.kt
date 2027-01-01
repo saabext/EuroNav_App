@@ -49,7 +49,7 @@ class Speaker(private val context: Context) {
         // A letöltött, jobb minőségű hang előnyt élvez a beépítettel szemben.
         voice = AVSpeechSynthesisVoice.speechVoices().filterIsInstance<AVSpeechSynthesisVoice>()
             .filter { it.language.startsWith("hu") }
-            .maxByOrNull { it.quality.value }
+            .maxByOrNull { it.quality }
             ?: AVSpeechSynthesisVoice.voiceWithLanguage("hu-HU")
         state = if (voice == null) SpeechState.NO_HUNGARIAN else SpeechState.READY
         if (ready) onReady()

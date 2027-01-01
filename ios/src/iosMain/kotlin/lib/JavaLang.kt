@@ -41,6 +41,8 @@ internal object Charsets {
 
 internal fun String(bytes: ByteArray, @Suppress("UNUSED_PARAMETER") charset: String = Charsets.UTF_8): String = bytes.decodeToString()
 
+internal fun java.io.InputStream.buffered(size: Int = 8192): java.io.BufferedInputStream = java.io.BufferedInputStream(this, size)
+
 internal class JavaClass(val simpleName: String)
 
 internal val Any.javaClass: JavaClass get() = JavaClass((this::class as KClass<*>).simpleName ?: "ismeretlen")
@@ -89,6 +91,8 @@ open class LinkedHashMap<K, V> private constructor(
         return previous
     }
 }
+
+internal fun <K, V : Any> MutableMap<K, V>.putIfAbsent(key: K, value: V): V? = this[key] ?: put(key, value)
 
 internal fun String.format(vararg values: Any?): String = formatted(this, values)
 
