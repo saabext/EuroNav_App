@@ -1,0 +1,45 @@
+# Xcode-projekt: a kész EuroNavKit.xcframework mellé, így a telepítéshez nem kell Kotlin vagy Gradle.
+name: EuroNav
+options:
+  deploymentTarget:
+    iOS: '16.0'
+settings:
+  base:
+    SWIFT_VERSION: '5.0'
+    MARKETING_VERSION: ${EURONAV_VERSION}
+    CURRENT_PROJECT_VERSION: ${EURONAV_BUILD}
+    PRODUCT_BUNDLE_IDENTIFIER: com.euronav.app
+    TARGETED_DEVICE_FAMILY: '1,2'
+    CODE_SIGN_STYLE: Automatic
+    ENABLE_USER_SCRIPT_SANDBOXING: 'YES'
+targets:
+  EuroNav:
+    type: application
+    platform: iOS
+    sources: [EuroNav]
+    dependencies:
+      - framework: EuroNavKit.xcframework
+        embed: false
+      - sdk: libz.tbd
+      - sdk: libsqlite3.tbd
+    settings:
+      base:
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        OTHER_LDFLAGS: $(inherited) -lc++
+    info:
+      path: EuroNav/Info.plist
+      properties:
+        CFBundleDisplayName: EuroNav
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleDevelopmentRegion: hu
+        UILaunchScreen: {}
+        UIRequiresFullScreen: true
+        CADisableMinimumFrameDurationOnPhone: true
+        NSLocalNetworkUsageDescription: Az EuroNav a számítógépen futó játékhoz csatlakozik az otthoni hálózaton.
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
