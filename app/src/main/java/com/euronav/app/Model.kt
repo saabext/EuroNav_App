@@ -28,11 +28,18 @@ data class Telemetry(
     /** null, ha a híd régebbi, és ezt nem küldi. */
     val cargoLoaded: Boolean? = null,
     val paused: Boolean = false,
+    /** A játékban beállított cél a legfrissebb mentésből, amíg a fuvar adatai még nem jönnek. */
+    val gps: GpsTarget? = null,
+    /** Van cél a játékban, de a híd nem (vagy még nem) tudja, hol. */
+    val gpsMissing: Boolean = false,
     /** A számítógép órája a kiolvasáskor (ms); 0, ha a híd nem küldi. */
     val sentMs: Long = 0,
     /** A telefon órája a beérkezéskor (ms). */
     val receivedMs: Double = 0.0,
 )
+
+/** @param pickupCompanyId az elfogadott, de még fel nem vett fuvar felvételi helye; üres, ha nincs ilyen */
+data class GpsTarget(val x: Double, val z: Double, val pickupCompanyId: String = "")
 
 /** Kis tűréssel a korlátozás felett haladunk-e. */
 fun isSpeeding(t: Telemetry): Boolean = t.speedLimitKmh > 0 && t.speedKmh > t.speedLimitKmh + 2

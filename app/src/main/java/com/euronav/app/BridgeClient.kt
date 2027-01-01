@@ -151,6 +151,10 @@ class BridgeClient(
             trailerAttached = root.optJSONObject("trailer")?.optBoolean("attached", false) ?: false,
             cargoLoaded = if (job.has("cargoLoaded")) job.optBoolean("cargoLoaded") else null,
             paused = root.optBoolean("gamePaused", false),
+            gps = nav.optJSONObject("destination")?.let {
+                GpsTarget(it.getDouble("x"), it.getDouble("z"), it.optString("pickupCompanyId", ""))
+            },
+            gpsMissing = nav.optBoolean("destinationNeeded", false) && nav.isNull("destination"),
             sentMs = root.optLong("timestamp", 0),
         )
     } catch (e: Exception) {

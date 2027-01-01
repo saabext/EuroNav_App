@@ -67,4 +67,16 @@ class DestinationTest {
         val logos = readLogos(bytes.toByteArray().inputStream())
         assertEquals(listOf<Byte>(1, 2, 3), logos.getValue("ika_bohag").toList())
     }
+
+    @Test
+    fun namesTheTargetTakenFromTheGame() {
+        val companies = listOf(Company("gnt", 100.0, 0.0, intArrayOf(1)))
+        val pickup = gpsDestination(GpsTarget(120.0, 10.0, "gnt"), companies, cities)
+        assertEquals("Felvétel · Nürnberg", JobTarget(false, "", "", "", pickup).label)
+        assertEquals("a felvétel helyére", JobTarget(false, "", "", "", pickup).spoken)
+        // Van elfogadott fuvar, de a játékban közben máshová állították a célt.
+        val other = gpsDestination(GpsTarget(8990.0, 0.0, "gnt"), companies, cities)
+        assertEquals("Cél: A játékban beállított cél · München", JobTarget(false, "", "", "", other).label)
+        assertEquals("a célodhoz", JobTarget(false, "", "", "", other).spoken)
+    }
 }

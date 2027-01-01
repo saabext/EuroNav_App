@@ -57,6 +57,11 @@ class Navigator(context: Context, private val scope: CoroutineScope) {
     var destination by mutableStateOf<Destination?>(null)
         private set
     private var goal: Goal? = null
+
+    /** A játékból átvett cél és a megnevezése; a [doneGps]-t már elértük és elhagytuk. */
+    private var gps: GpsTarget? = null
+    private var gpsPlace: Destination? = null
+    private var doneGps: GpsTarget? = null
     private val signsFile = BridgeFile(context, "signs3.bin")
 
     /** Jelzőlámpák, vasúti átjárók, parkolók és pihenőhelyek. */
@@ -228,7 +233,9 @@ class Navigator(context: Context, private val scope: CoroutineScope) {
 
     private fun updateRoute(network: RoadGraph, telemetry: Telemetry, cities: List<City>) {
         val job = jobs.target(telemetry)
-        val custom = destination
+        // Ha közben más lett a cél (vagy már nincs), legközelebb ugyanoda is vezethet.
+        if (telemetry.gps != doneGps) doneGps = null
+        val custom = destination ?: if (job == null) gpsTarget(network, telemetry, cities) else null
         val wanted = if (custom != null) JobTarget(false, "", "", "", custom) else job
         target = wanted
         val city = if (custom != null) City(custom.name, custom.x, custom.z) else job?.let { findCity(cities, it.city) }
@@ -239,7 +246,8 @@ class Navigator(context: Context, private val scope: CoroutineScope) {
             restNeed = advisor.need(telemetry.restMinutes, 0.0)
             status = when {
                 wanted != null && cities.isNotEmpty() -> "Ismeretlen város: ${wanted.city}"
-                wanted == null && telemetry.routeMeters > 1000 -> "A játékban beállított célt itt a 📍 gombbal add meg"
+                wanted == null && telemetry.gpsMissing -> "A célt a játék következő mentése után látom (pl. gyorsmentés)"
+                wanted == null && telemetry.gps == null && telemetry.routeMeters > 1000 -> "A játékban beállított célt itt a 📍 gombbal add meg"
                 else -> null
             }
             return
@@ -247,6 +255,7 @@ class Navigator(context: Context, private val scope: CoroutineScope) {
         if (wanted != plannedFor) {
             clear()
             plannedFor = wanted
+            arrived = false
             if (custom != null) {
                 goal = network.goalAt(custom.x, custom.z)
             } else {
@@ -263,7 +272,7 @@ class Navigator(context: Context, private val scope: CoroutineScope) {
             }
             if (reached(end, telemetry)) {
                 if (end.distance(telemetry.x, telemetry.z) > GOAL_LEFT && hypot(end.x - telemetry.x, end.z - telemetry.z) > GOAL_LEFT) {
-                    goTo(null)
+                    if (destination != null) goTo(null) else doneGps = telemetry.gps
                     return
                 }
                 planning?.cancel()
@@ -306,6 +315,17 @@ class Navigator(context: Context, private val scope: CoroutineScope) {
             if (!restChanged(network, current, telemetry) && offFrames < OFF_ROUTE_FRAMES) return
         }
         if (System.currentTimeMillis() - plannedAt >= REPLAN_MILLIS) plan(network, telemetry, city)
+    }
+
+    /** A játékban beállított cél; a neve csak akkor készül újra, ha a cél változik. */
+    private fun gpsTarget(network: RoadGraph, telemetry: Telemetry, cities: List<City>): Destination? {
+        val current = telemetry.gps
+        if (current == null || current == doneGps) return null
+        if (current != gps || gpsPlace == null) {
+            gps = current
+            gpsPlace = gpsDestination(current, network.companies, cities)
+        }
+        return gpsPlace
     }
 
     /** Odaértünk-e a választott célhoz; az érkezés után végig igaz marad. */

@@ -16,13 +16,13 @@ data class JobTarget(
     val custom: Destination? = null,
 ) {
     val label: String
-        get() = custom?.let { "Cél: ${it.name}" }
+        get() = custom?.let { if (it.pickup) it.name else "Cél: ${it.name}" }
             ?: ((if (pickup) "Felvétel: " else "Lerakodás: ") +
                 listOf(company, city).filter { it.isNotBlank() }.joinToString(" · "))
 
     /** Ahogy a hangos navigáció mondja: „megérkezel …”. */
     val spoken: String
-        get() = if (custom != null) "a célodhoz" else if (pickup) "a felvétel helyére" else "a lerakodás helyére"
+        get() = if (custom != null && !custom.pickup) "a célodhoz" else if (pickup || custom != null) "a felvétel helyére" else "a lerakodás helyére"
 }
 
 /** Követi, hogy az aktuális fuvar rakományát felvettük-e már. */

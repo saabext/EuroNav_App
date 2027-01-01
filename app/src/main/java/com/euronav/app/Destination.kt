@@ -17,8 +17,22 @@ enum class PlaceKind(val label: String, val symbol: String) {
 
 data class Place(val kind: PlaceKind, val x: Double, val z: Double)
 
-/** A felhasználó által választott, fuvartól független cél. */
-data class Destination(val name: String, val x: Double, val z: Double)
+/**
+ * A felhasználó által választott vagy a játék GPS-éből átvett cél.
+ * @param pickup egy elfogadott fuvar rakományáért megyünk
+ */
+data class Destination(val name: String, val x: Double, val z: Double, val pickup: Boolean = false)
+
+/** Ilyen közel kell lennie a felvételi cégnek a kijelölt ponthoz. */
+private const val PICKUP_AT_COMPANY = 400.0
+
+/** A játékban beállított cél megnevezve; a fuvar felvételi helye csak akkor, ha a pont tényleg ott van. */
+fun gpsDestination(gps: GpsTarget, companies: List<Company>, cities: List<City>): Destination {
+    val pickup = gps.pickupCompanyId.isNotEmpty() &&
+        companies.any { it.id == gps.pickupCompanyId && hypot(it.x - gps.x, it.z - gps.z) < PICKUP_AT_COMPANY }
+    val name = destinationName(if (pickup) "Felvétel" else "A játékban beállított cél", cities, gps.x, gps.z)
+    return Destination(name, gps.x, gps.z, pickup)
+}
 
 /** A `places.bin` tartalma. */
 fun readPlaces(stream: InputStream): List<Place> {
