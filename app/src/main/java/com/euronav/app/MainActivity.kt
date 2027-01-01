@@ -200,6 +200,9 @@ private fun App() {
     LaunchedEffect(navigator.restNeed, restOver) {
         restText(navigator.restNeed, telemetry.restMinutes)?.let { warn(it) }
     }
+    LaunchedEffect(navigator.fuelNotice) {
+        navigator.fuelNotice?.let { warn(it.text) }
+    }
     LaunchedEffect(navigator.arrived) {
         if (navigator.arrived && voice == VoiceMode.ALL) speaker.say(Phrase("Megérkeztél."))
     }

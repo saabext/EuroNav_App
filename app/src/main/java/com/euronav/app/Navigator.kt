@@ -29,6 +29,9 @@ private const val GOAL_TOUCHED = 20.0
 /** Ennyire eltávolodva a választott cél magától törlődik, és jöhet újra a fuvar. */
 private const val GOAL_LEFT = 300.0
 
+/** Ha ennyinél közelebb voltunk a kúthoz, amikor letértünk, akkor elmentünk mellette. */
+private const val STATION_MISSED = 800.0
+
 /** A pihenő ekkora körzetében (a parkolón belül) nem tervezünk újra. */
 private const val STOP_AREA = 150.0
 private const val STOP_RETRY_MILLIS = 60_000L
@@ -57,6 +60,21 @@ class Navigator(context: Context, private val scope: CoroutineScope) {
     var destination by mutableStateOf<Destination?>(null)
         private set
     private var goal: Goal? = null
+
+    private val fuel = FuelAdvisor()
+    private var searchingFuel: Job? = null
+
+    /** A betervezett kút; a felhasználó korábbi célja tankolás után visszaáll. */
+    private var station: Place? = null
+    private var afterFuel: Destination? = null
+    private val skippedStations = HashSet<Place>()
+
+    /** Tankolás utánra hátralévő vezetés percben, hogy a pihenő a teljes úthoz igazodjon. */
+    private var minutesAfter: Double? = 0.0
+
+    /** A legutóbbi kimondandó üzenet a tankolásról. */
+    var fuelNotice by mutableStateOf<FuelNotice?>(null)
+        private set
 
     /** A játékból átvett cél és a megnevezése; a [doneGps]-t már elértük és elhagytuk. */
     private var gps: GpsTarget? = null
@@ -183,7 +201,10 @@ class Navigator(context: Context, private val scope: CoroutineScope) {
 
     /** Ide vezessen; null: vissza a fuvarhoz. */
     fun goTo(wanted: Destination?) {
-        destination = wanted
+        // A betervezett kút törlésekor (vagy tankolás után) a korábban választott cél jön vissza.
+        destination = wanted ?: if (destination?.fuel == true) afterFuel else null
+        station = null
+        afterFuel = null
         arrived = false
     }
 
@@ -227,8 +248,47 @@ class Navigator(context: Context, private val scope: CoroutineScope) {
     /** Minden telemetria-keretnél hívandó. */
     fun update(telemetry: Telemetry, cities: List<City>) {
         val network = graph ?: return
+        updateFuel(network, telemetry, cities)
         updateRoute(network, telemetry, cities)
         updateSigns(network, telemetry)
+    }
+
+    /** Ha fogytán az üzemanyag, betervezi a legközelebbi kutat; ha elmentünk mellette, a következőt. */
+    private fun updateFuel(network: RoadGraph, telemetry: Telemetry, cities: List<City>) {
+        if (fuel.refueled(telemetry)) {
+            searchingFuel?.cancel()
+            skippedStations.clear()
+            if (destination?.fuel == true) goTo(null)
+            return
+        }
+        if (searchingFuel?.isActive == true || places.isEmpty()) return
+        val current = route
+        if (current != null && current.ferry.getOrElse(segment) { false }) return
+        val planned = station
+        val missed = planned != null && !arrived && current != null && offFrames >= OFF_ROUTE_FRAMES &&
+            current.along.last() - along < STATION_MISSED
+        if (missed) planned?.let { skippedStations.add(it) } else if (!fuel.needsStation(telemetry)) return
+        val end = when {
+            // A kúthoz vezető útvonal vége maga a kút: ilyenkor nincs mihez mérni a kerülőt.
+            destination?.fuel == true -> afterFuel?.let { it.x to it.z } ?: company?.let { it.x to it.z }
+            current != null -> current.x(current.size - 1).toDouble() to current.z(current.size - 1).toDouble()
+            else -> null
+        }
+        val skipped = skippedStations.toSet()
+        searchingFuel = scope.launch {
+            val found = withContext(Dispatchers.Default) {
+                nearestStation(network, places, skipped, telemetry.x, telemetry.z, telemetry.heading, end)
+            }
+            if (!missed) {
+                fuel.done(telemetry)
+                fuelNotice = FuelNotice((fuelNotice?.number ?: 0) + 1, fuelPercent(telemetry) ?: 0, found != null)
+            }
+            if (found == null) return@launch
+            val before = if (destination?.fuel == true) afterFuel else destination
+            goTo(Destination(destinationName("Tankolás", cities, found.x, found.z), found.x, found.z, fuel = true))
+            station = found
+            afterFuel = before
+        }
     }
 
     private fun updateRoute(network: RoadGraph, telemetry: Telemetry, cities: List<City>) {
@@ -243,6 +303,7 @@ class Navigator(context: Context, private val scope: CoroutineScope) {
             clear()
             arrived = false
             // Útvonal nélkül csak figyelmeztetni tudunk.
+            minutesAfter = 0.0
             restNeed = advisor.need(telemetry.restMinutes, 0.0)
             status = when {
                 wanted != null && cities.isNotEmpty() -> "Ismeretlen város: ${wanted.city}"
@@ -279,7 +340,7 @@ class Navigator(context: Context, private val scope: CoroutineScope) {
                 route = null
                 guidance = null
                 restDistance = null
-                restNeed = advisor.need(telemetry.restMinutes, 0.0)
+                restNeed = advisor.need(telemetry.restMinutes, if (custom.fuel) minutesAfter else 0.0)
                 status = "Megérkeztél"
                 arrived = true
                 return
@@ -311,7 +372,9 @@ class Navigator(context: Context, private val scope: CoroutineScope) {
                 guidance = guidance(current.maneuvers, progress.along)
             }
             if (current.ferry[segment]) return // Kompon (vonaton) ülve nem tervezünk újra.
-            restNeed = advisor.need(telemetry.restMinutes, minutesToFinish(current, telemetry, wanted))
+            val finish = minutesToFinish(current, telemetry, wanted)
+            if (custom?.fuel != true) minutesAfter = finish
+            restNeed = advisor.need(telemetry.restMinutes, finish)
             if (!restChanged(network, current, telemetry) && offFrames < OFF_ROUTE_FRAMES) return
         }
         if (System.currentTimeMillis() - plannedAt >= REPLAN_MILLIS) plan(network, telemetry, city)
@@ -338,6 +401,8 @@ class Navigator(context: Context, private val scope: CoroutineScope) {
     /** A fuvar végéig hátralévő vezetési idő; null, ha nem tudható. */
     private fun minutesToFinish(current: Route, telemetry: Telemetry, wanted: JobTarget): Double? {
         val here = driveMinutes(current.along.last() - along, telemetry)
+        // Tankolás után még a fuvar is hátravan.
+        if (wanted.custom?.fuel == true) return minutesAfter?.let { here + it }
         // Választott célnál a játék ideje másik útra vonatkozhat.
         if (wanted.custom != null) return here
         if (wanted.pickup) return deliveryLength?.let { here + driveMinutes(it, telemetry) }
@@ -347,6 +412,7 @@ class Navigator(context: Context, private val scope: CoroutineScope) {
     /** Frissíti a pihenő állapotát; igaz, ha emiatt új útvonal kell. */
     private fun restChanged(network: RoadGraph, current: Route, telemetry: Telemetry): Boolean {
         if (restNeed == RestNeed.NONE) skippedStops.clear()
+        if (plannedFor?.custom?.fuel == true) return false
         val stop = current.stop
         if (stop != null) {
             restDistance = (current.stopAt - along).coerceAtLeast(0.0)
@@ -388,7 +454,8 @@ class Navigator(context: Context, private val scope: CoroutineScope) {
         planning = scope.launch {
             val site = company
             val point = goal
-            val withRest = restNeed == RestNeed.PLAN
+            // Ha tankolni megyünk, a pihenőt csak utána, a fuvar útjába illesztjük.
+            val withRest = restNeed == RestNeed.PLAN && plannedFor?.custom?.fuel != true
             val skipped = skippedStops.toSet()
             val last = delivery
             val lastCity = deliveryCity
