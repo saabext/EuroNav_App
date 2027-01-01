@@ -6,7 +6,7 @@ OUT=$(mktemp -d)
 python3 "$HERE/hid.py" "$2" >"$OUT/hid.txt" 2>&1 &
 BRIDGE=$!
 trap 'kill $BRIDGE 2>/dev/null || true' EXIT
-DEVICE=$(xcrun simctl list devices available | grep -E 'iPhone (Air|17|16)' | tail -1 | grep -oE '[0-9A-F-]{36}')
+DEVICE=$(xcrun simctl list devices available | grep -E 'iPhone (Air|16) \(' | tail -1 | grep -oE '[0-9A-F-]{36}')
 xcrun simctl list devices available | grep "$DEVICE"
 xcrun simctl boot "$DEVICE"
 xcrun simctl bootstatus "$DEVICE" >/dev/null

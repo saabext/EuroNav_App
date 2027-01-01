@@ -6,15 +6,16 @@ import SwiftUI
 struct EuroNavApp: App {
     var body: some Scene {
         WindowGroup {
-            Screen().ignoresSafeArea()
+            AppScreen().ignoresSafeArea()
         }
     }
 }
 
-private struct Screen: UIViewControllerRepresentable {
-    func makeUIViewController(context: Context) -> UIViewController {
+/// A `Context` nevet a közös kód is használja, ezért kell a teljes alakja.
+private struct AppScreen: UIViewControllerRepresentable {
+    func makeUIViewController(context: UIViewControllerRepresentableContext<AppScreen>) -> UIViewController {
         MainViewControllerKt.mainViewController()
     }
 
-    func updateUIViewController(_ controller: UIViewController, context: Context) {}
+    func updateUIViewController(_ controller: UIViewController, context: UIViewControllerRepresentableContext<AppScreen>) {}
 }

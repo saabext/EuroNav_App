@@ -115,14 +115,15 @@ jobs:
       - name: Build for the simulator
         run: |
           xcodebuild -project EuroNav.xcodeproj -scheme EuroNav -configuration Debug -sdk iphonesimulator -arch arm64 \
-            -derivedDataPath build/xcode CODE_SIGNING_ALLOWED=NO -quiet 2>&1 | grep -vE 'warning|note:|^$' | tail -40
-          test -d build/xcode/Build/Products/Debug-iphonesimulator/EuroNav.app
+            -derivedDataPath build/xcode CODE_SIGNING_ALLOWED=NO -quiet 2>&1 | grep -E 'error|ndefined|FAILED|referenced' | head -40 || true
+          test -x build/xcode/Build/Products/Debug-iphonesimulator/EuroNav.app/EuroNav
       - name: Drive in the simulator
         run: bash teszt/szimulator.sh build/xcode/Build/Products/Debug-iphonesimulator/EuroNav.app build/tiles
       - name: Build for iPhone (unsigned)
         run: |
           xcodebuild -project EuroNav.xcodeproj -scheme EuroNav -configuration Release -sdk iphoneos -arch arm64 \
-            -derivedDataPath build/xcode CODE_SIGNING_ALLOWED=NO -quiet 2>&1 | grep -vE 'warning|note:|^$' | tail -40
+            -derivedDataPath build/xcode CODE_SIGNING_ALLOWED=NO -quiet 2>&1 | grep -E 'error|ndefined|FAILED|referenced' | head -40 || true
+          test -x build/xcode/Build/Products/Release-iphoneos/EuroNav.app/EuroNav
           mkdir -p build/ipa/Payload
           cp -R build/xcode/Build/Products/Release-iphoneos/EuroNav.app build/ipa/Payload/
           (cd build/ipa && zip -qr EuroNav.ipa Payload)
