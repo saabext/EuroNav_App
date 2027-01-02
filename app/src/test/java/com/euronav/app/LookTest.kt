@@ -54,7 +54,7 @@ class LookTest {
     fun tailFollowsTheTravelledRoad() {
         val route = Route(floatArrayOf(0f, 0f, 100f, 0f, 100f, -500f), booleanArrayOf(false, false), 600.0)
         val tail = routeTail(route, 1, Pose(100.0, -30.0), 100.0, -30.0, 0.0, 1.0, 50.0)!!
-        assertEquals(listOf(0f, 0f, 0f, -30f, -20f, -30f), tail.points.map { Math.round(it).toFloat() })
+        assertEquals(listOf(0f, 0f, 0f, -30f, -20f, -30f), tail.points.map { kotlin.math.round(it) })
         assertNull(routeTail(route, 0, Pose(0.0, 0.0, PI / 2), 0.0, 0.0, 0.0, 1.0, 50.0))
     }
 }
