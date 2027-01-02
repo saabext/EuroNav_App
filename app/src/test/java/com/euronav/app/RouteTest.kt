@@ -8,7 +8,10 @@ import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
 import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.hypot
+import kotlin.math.sin
 
 class RouteTest {
     /**
@@ -193,5 +196,85 @@ class RouteTest {
         // Mögöttünk van, és nem lehet megfordulni.
         assertEquals(null, g.route(900.0, 0.0, east, goal))
         assertEquals(null, g.goalAt(50_000.0, 50_000.0))
+    }
+
+    /**
+     * Külön útelemekből álló körforgalom az origó körül, 30 m sugárral, négy ággal (kelet, észak, nyugat, dél),
+     * az óramutató járásával ellentétes forgalommal. A [closed] ágak kijárata zsákutca.
+     */
+    private fun roundabout(closed: Set<Int> = emptySet(), square: Boolean = false): RoadGraph {
+        val count = 16
+        fun at(radius: Double, angle: Double) = radius * cos(angle) to -radius * sin(angle)
+        val vertices = (0 until count).map {
+            val angle = 2 * PI * it / count
+            val corner = if (square) 1 / maxOf(abs(cos(angle)), abs(sin(angle))) else 1.0
+            at(30.0 * corner, angle)
+        }.toMutableList()
+        val edges = (0 until count).map { it to (it + 1) % count }.toMutableList()
+        for (arm in 0 until 4) {
+            val angle = PI / 2 * arm
+            val (dx, dz) = at(1.0, angle)
+            // Az érkező oldal menetirány szerint a következő, a távozó az előző negyed felé esik.
+            val side = 7.0
+            fun lane(radius: Double, sign: Int) = dx * radius + dz * side * sign to dz * radius - dx * side * sign
+            vertices.add(lane(200.0, 1))
+            edges.add(vertices.lastIndex to 4 * arm + 1)
+            vertices.add(lane(if (arm in closed) 45.0 else 200.0, -1))
+            edges.add((4 * arm + count - 1) % count to vertices.lastIndex)
+        }
+        val bytes = ByteArrayOutputStream()
+        DataOutputStream(bytes).run {
+            writeBytes("ENRG")
+            listOf(4, vertices.size, edges.size, 0).forEach { writeInt(it) }
+            vertices.forEach { (x, z) -> writeInt((x * 10).toInt()); writeInt((z * 10).toInt()) }
+            vertices.forEach { writeByte(1) }
+            edges.forEach { (a, b) ->
+                writeInt(a)
+                writeInt(b)
+                writeFloat(hypot(vertices[a].first - vertices[b].first, vertices[a].second - vertices[b].second).toFloat())
+                writeByte(0)
+                writeShort(0)
+            }
+            repeat(3) { writeInt(0) }
+        }
+        return RoadGraph.read(ByteArrayInputStream(bytes.toByteArray()))
+    }
+
+    /** Délről érkezünk, észak felé. */
+    private fun RoadGraph.fromSouth(x: Double, z: Double): Maneuver = route(7.0, 180.0, 0.0, goalAt(x, z)!!)!!.maneuvers.first()
+
+    @Test
+    fun roundaboutOfSeveralPiecesIsRecognized() {
+        val g = roundabout()
+        val exits = listOf(g.fromSouth(150.0, 7.0), g.fromSouth(7.0, -150.0), g.fromSouth(-150.0, -7.0), g.fromSouth(-7.0, 150.0))
+        assertEquals(List(4) { Action.ROUNDABOUT }, exits.map { it.action })
+        assertEquals(listOf(1, 2, 3, 4), exits.map { it.exitNumber })
+        assertEquals(90.0, exits[0].angle.toDouble(), 15.0)
+        assertEquals(0.0, exits[1].angle.toDouble(), 15.0)
+        assertEquals(-90.0, exits[2].angle.toDouble(), 15.0)
+        assertEquals(150.0, exits[0].at, 15.0)
+    }
+
+    @Test
+    fun closedExitIsNotCounted() {
+        assertEquals(1, roundabout(closed = setOf(0)).fromSouth(7.0, -150.0).exitNumber)
+    }
+
+    @Test
+    fun streetsAroundSquareBlockAreNotRoundabout() {
+        assertEquals(Action.ARRIVE, roundabout(square = true).fromSouth(150.0, 7.0).action)
+    }
+
+    @Test
+    fun cameraIsSeenFromTheFarLane() {
+        val route = graph().route(100.0, 0.0, east, 1000.0, 0.0)!!
+        fun camera(z: Double, heading: Double?) = RoadSigns(listOf(RoadSign(SignKind.SPEED_CAMERA, 500.0, z, heading)))
+        val kind = SignKind.SPEED_CAMERA
+        assertEquals(400.0, route.nextSign(camera(17.0, east), kind, 0, 0.0)!!, 0.1)
+        assertEquals(null, route.nextSign(camera(20.0, east), kind, 0, 0.0))
+        assertEquals(null, route.nextSign(camera(17.0, null), kind, 0, 0.0))
+        assertTrue(RoadSign(kind, 0.0, 0.0, -east).facesAway(east))
+        assertFalse(RoadSign(kind, 0.0, 0.0, east).facesAway(east))
+        assertFalse(RoadSign(kind, 0.0, 0.0, null).facesAway(east))
     }
 }

@@ -17,6 +17,9 @@ class RoadSign(val kind: SignKind, val x: Double, val z: Double, val heading: Do
         val towards = heading ?: return true
         return dx * sin(towards) - dz * cos(towards) > 0.5 * hypot(dx, dz)
     }
+
+    /** A szemből jövőkre vonatkozik, ha [truckHeading] irányba haladunk. */
+    fun facesAway(truckHeading: Double): Boolean = heading != null && cos(heading - truckHeading) < -0.5
 }
 
 /** Ennyivel az átjáró, illetve a kamera előtt jön a figyelmeztetés. */
@@ -24,6 +27,9 @@ const val SIGN_WARNING_DISTANCE = 600.0
 
 /** Az átjáró közepe ennél közelebb van a saját sávunkhoz, ha tényleg áthaladunk rajta. */
 private const val ON_ROAD = 14.0
+
+/** A kamera az út szélén áll: többsávos úton a belső sávból ennyire is lehet. */
+private const val CAMERA_ON_ROAD = 18.0
 
 private const val SIGN_CELL = 1000.0
 
@@ -97,7 +103,8 @@ fun positionOnSegment(ax: Float, az: Float, bx: Float, bz: Float, sign: RoadSign
     val x = sign.x
     val z = sign.z
     val t = (((x - ax) * dx + (z - az) * dz) / (length * length)).coerceIn(0.0, 1.0)
-    return if (hypot(x - ax - t * dx, z - az - t * dz) <= ON_ROAD) t * length else null
+    val reach = if (sign.kind == SignKind.SPEED_CAMERA && sign.heading != null) CAMERA_ON_ROAD else ON_ROAD
+    return if (hypot(x - ax - t * dx, z - az - t * dz) <= reach) t * length else null
 }
 
 /** Új jelzés került-e elénk: most bukkant fel, vagy az előzőt elhagyva a távolság visszaugrott. */

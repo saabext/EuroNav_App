@@ -42,9 +42,9 @@ fun BottomBar(telemetry: Telemetry, connected: Boolean, colors: Palette) {
         val rest = telemetry.restMinutes
         Cell(
             "VEZETÉSI IDŐ",
-            if (connected) formatDuration(maxOf(rest.roundToInt(), 0)) else "–",
+            if (connected && telemetry.restCounted) formatDuration(maxOf(rest.roundToInt(), 0)) else "–",
             colors,
-            alert = connected && rest <= REST_NOTICE_MINUTES,
+            alert = connected && telemetry.restCounted && rest <= REST_NOTICE_MINUTES,
         )
         Divider(colors)
         val fuel = fuelPercent(telemetry).takeIf { connected }
@@ -102,7 +102,7 @@ fun jobDetails(t: Telemetry, restDistance: Double?): List<Pair<String, String>> 
         add("Menetidő" to formatDuration((t.routeSeconds / 60).roundToInt()))
         add("Érkezés" to arrivalTime(t.gameTime, t.routeSeconds))
     }
-    add("Vezetési idő" to formatDuration(t.restMinutes.roundToInt()))
+    add("Vezetési idő" to if (t.restCounted) formatDuration(t.restMinutes.roundToInt()) else "a játék nem számolja")
     if (t.fuelCapacity > 0) {
         add("Üzemanyag" to "${t.fuelLiters.roundToInt()} / ${t.fuelCapacity.roundToInt()} l")
         if (t.fuelRangeKm > 0) add("Hatótáv" to "${t.fuelRangeKm.roundToInt()} km")

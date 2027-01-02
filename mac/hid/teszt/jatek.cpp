@@ -143,6 +143,8 @@ int main(int, char** argv) {
                 driving = true;
                 place();
                 fire(SCS_TELEMETRY_EVENT_started);
+            } else if (line.rfind("piheno ", 0) == 0) {
+                send(SCS_TELEMETRY_CHANNEL_next_rest_stop, of_s32(std::stoi(line.substr(7))));
             } else if (line == "allas") {
                 send(SCS_TELEMETRY_TRUCK_CHANNEL_speed, of_float(0.0f));
             } else if (line == "szunet") {

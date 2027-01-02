@@ -87,6 +87,7 @@ private fun App() {
     // Kézi nagyítás után a sebességfüggő szünetel, amíg a ➤ gombbal vissza nem kapcsolják.
     var manualZoom by remember { mutableStateOf(false) }
     val frames = remember { intArrayOf(0) }
+    val restWatch = remember { RestWatch() }
     var freeView by remember { mutableStateOf<FreeView?>(null) }
     var telemetry by remember { mutableStateOf(Telemetry()) }
     var link by remember { mutableStateOf(Link.DISCONNECTED) }
@@ -122,7 +123,8 @@ private fun App() {
     var marked by remember { mutableStateOf<Destination?>(null) }
     val client = remember {
         BridgeClient(
-            onFrame = {
+            onFrame = { frame ->
+                val it = restWatch.check(frame)
                 val sent = if (it.sentMs > 0) it.sentMs.toDouble() else it.receivedMs
                 motion.add(sent, it.receivedMs, it.x, it.z, it.heading)
                 // A kiírt számoknak elég a fele ilyen sűrűn frissülni; a térkép a saját ütemében mozog.
@@ -230,10 +232,19 @@ private fun App() {
 
     // Kameránként egyszer szól; ha a közelében is gyorsan hajtunk, még egyszer.
     val speedCamera = navigator.cameraDistance.takeIf { link == Link.LIVE }
-    LaunchedEffect(speedCamera != null, navigator.cameraNumber) {
-        if (speedCamera != null && telemetry.speedKmh > 5 && voice != VoiceMode.MUTE) {
-            cameraAlarm()
-            speaker.say(Phrase(cameraText(telemetry)))
+    // Ha a kamera előtt álltunk meg (piros lámpa, rakodás), induláskor szól.
+    val moving = telemetry.speedKmh > 5
+    val warnedCamera = remember { intArrayOf(0) }
+    LaunchedEffect(speedCamera != null, navigator.cameraNumber, moving) {
+        if (speedCamera != null && moving && warnedCamera[0] != navigator.cameraNumber) {
+            warnedCamera[0] = navigator.cameraNumber
+            // Külön fut, hogy a közben megváltozó helyzet ne szakítsa félbe.
+            if (voice != VoiceMode.MUTE) {
+                scope.launch {
+                    cameraAlarm()
+                    speaker.say(Phrase(cameraText(telemetry)))
+                }
+            }
         }
     }
     val cameraDanger = speedCamera != null && speedCamera < 250 && isSpeeding(telemetry)
@@ -244,7 +255,7 @@ private fun App() {
         }
     }
 
-    val restOver = telemetry.restMinutes <= 0
+    val restOver = telemetry.restLeft <= 0
     LaunchedEffect(navigator.restNeed, restOver) {
         restText(navigator.restNeed, telemetry.restMinutes)?.let { warn(it) }
     }

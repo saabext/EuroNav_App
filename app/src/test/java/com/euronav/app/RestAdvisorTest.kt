@@ -16,6 +16,21 @@ class RestAdvisorTest {
     }
 
     @Test
+    fun noticesThatTheGameIsNotCounting() {
+        fun drive(watch: RestWatch, minutes: Int, speed: Double, rest: (Int) -> Double) = (0..minutes).map {
+            val label = "${((23 * 60 + 50 + it) / 60 % 24).toString().padStart(2, '0')}:${((50 + it) % 60).toString().padStart(2, '0')}"
+            watch.check(Telemetry(gameTime = label, speedKmh = speed, restMinutes = rest(it)))
+        }.last()
+        assertEquals(false, drive(RestWatch(), 30, 80.0) { 539.0 }.restCounted)
+        assertEquals(Double.MAX_VALUE, drive(RestWatch(), 30, 80.0) { 539.0 }.restLeft, 0.0)
+        assertEquals(true, drive(RestWatch(), 30, 80.0) { 539.0 - it }.restCounted)
+        assertEquals(true, drive(RestWatch(), 30, 0.0) { 539.0 }.restCounted)
+        assertEquals(true, drive(RestWatch(), 10, 80.0) { 539.0 }.restCounted)
+        // Ha később bekapcsolják, magától helyreáll.
+        assertEquals(true, drive(RestWatch(), 30, 80.0) { if (it < 30) 539.0 else 538.0 }.restCounted)
+    }
+
+    @Test
     fun doesNotFlipBackAndForth() {
         val advisor = RestAdvisor()
         assertEquals(RestNeed.WARN, advisor.need(100.0, 99.0))

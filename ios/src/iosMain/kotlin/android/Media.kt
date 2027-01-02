@@ -26,6 +26,7 @@ class ToneGenerator(@Suppress("UNUSED_PARAMETER") stream: Int, private val volum
         }
         val data = wave(low, high, millis)
         com.euronav.app.useSpeakerForGuidance()
+        sounding = true
         player = AVAudioPlayer(data, null).also {
             it.volume = volume / 100f
             it.play()
@@ -36,6 +37,7 @@ class ToneGenerator(@Suppress("UNUSED_PARAMETER") stream: Int, private val volum
     fun release() {
         player?.stop()
         player = null
+        sounding = false
     }
 
     private fun wave(low: Double, high: Double, millis: Int): NSData {
@@ -66,6 +68,10 @@ class ToneGenerator(@Suppress("UNUSED_PARAMETER") stream: Int, private val volum
     }
 
     companion object {
+        /** Amíg jelez, a felolvasó nem kapcsolhatja ki a hangot. */
+        internal var sounding = false
+            private set
+
         private const val RATE = 22050
         const val TONE_DTMF_1 = 1
         const val TONE_DTMF_D = 15

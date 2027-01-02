@@ -79,7 +79,7 @@ class Speaker(private val context: Context) {
     /** Ha már nem beszélünk, a többi alkalmazás hangja visszaerősödhet. */
     private fun release() {
         dispatch_async(dispatch_get_main_queue()) {
-            if (!engine.speaking) {
+            if (!engine.speaking && !android.media.ToneGenerator.sounding) {
                 AVAudioSession.sharedInstance().setActive(false, AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation, null)
             }
         }

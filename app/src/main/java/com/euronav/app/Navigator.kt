@@ -334,7 +334,7 @@ class Navigator(context: Context, private val scope: CoroutineScope) {
             arrived = false
             // Útvonal nélkül csak figyelmeztetni tudunk.
             minutesAfter = 0.0
-            restNeed = advisor.need(telemetry.restMinutes, 0.0)
+            restNeed = advisor.need(telemetry.restLeft, 0.0)
             status = when {
                 wanted != null && cities.isNotEmpty() -> "Ismeretlen város: ${wanted.city}"
                 wanted == null && telemetry.gpsMissing -> "A célt a játék következő mentése után látom (pl. gyorsmentés)"
@@ -372,7 +372,7 @@ class Navigator(context: Context, private val scope: CoroutineScope) {
                 route = null
                 guidance = null
                 restDistance = null
-                restNeed = advisor.need(telemetry.restMinutes, if (custom.fuel) minutesAfter else 0.0)
+                restNeed = advisor.need(telemetry.restLeft, if (custom.fuel) minutesAfter else 0.0)
                 status = "Megérkeztél"
                 arrived = true
                 return
@@ -385,7 +385,7 @@ class Navigator(context: Context, private val scope: CoroutineScope) {
             route = null
             guidance = null
             restDistance = null
-            restNeed = advisor.need(telemetry.restMinutes, if (wanted.pickup) null else 0.0)
+            restNeed = advisor.need(telemetry.restLeft, if (wanted.pickup) null else 0.0)
             status = "Megérkeztél"
             arrived = true
             return
@@ -406,7 +406,7 @@ class Navigator(context: Context, private val scope: CoroutineScope) {
             if (current.ferry[segment]) return // Kompon (vonaton) ülve nem tervezünk újra.
             val finish = minutesToFinish(current, telemetry, wanted)
             if (custom?.fuel != true) minutesAfter = finish
-            restNeed = advisor.need(telemetry.restMinutes, finish)
+            restNeed = advisor.need(telemetry.restLeft, finish)
             if (!restChanged(network, current, telemetry) && offFrames < OFF_ROUTE_FRAMES && !goalMoved) return
         }
         if (System.currentTimeMillis() - plannedAt >= REPLAN_MILLIS) plan(network, telemetry, city)

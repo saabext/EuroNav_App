@@ -12,6 +12,8 @@ data class Telemetry(
     val speedLimitKmh: Double = 0.0,
     val gameTime: String = "12:00",
     val restMinutes: Double = 0.0,
+    /** Hamis, ha a játék vezetés közben sem számolja visszafelé (ki van kapcsolva a kötelező pihenő). */
+    val restCounted: Boolean = true,
     val routeMeters: Double = 0.0,
     val routeSeconds: Double = 0.0,
     val destinationCity: String = "",
@@ -45,6 +47,9 @@ data class Telemetry(
     /** A telefon órája a beérkezéskor (ms). */
     val receivedMs: Double = 0.0,
 )
+
+/** A pihenő tervezéséhez: amit a játék nem számol, az nem is jár le. */
+val Telemetry.restLeft: Double get() = if (restCounted) restMinutes else Double.MAX_VALUE
 
 /** @param pickupCompanyId az elfogadott, de még fel nem vett fuvar felvételi helye; üres, ha nincs ilyen */
 data class GpsTarget(val x: Double, val z: Double, val pickupCompanyId: String = "")

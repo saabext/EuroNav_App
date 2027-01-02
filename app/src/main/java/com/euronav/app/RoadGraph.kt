@@ -131,18 +131,36 @@ class RoadGraph private constructor(
     private fun cell(v: Float) = floor(v / CELL).toInt()
     private fun key(cx: Int, cz: Int) = (cx.toLong() shl 32) or (cz.toLong() and 0xffffffffL)
 
-    private fun pointCount(e: Int) = first[e + 1] - first[e] + 2
+    internal fun pointCount(e: Int) = first[e + 1] - first[e] + 2
 
-    private fun px(e: Int, i: Int): Float = when (i) {
+    internal fun px(e: Int, i: Int): Float = when (i) {
         0 -> vertexX[from[e]]
         pointCount(e) - 1 -> vertexX[to[e]]
         else -> inner[2 * (first[e] + i - 1)]
     }
 
-    private fun pz(e: Int, i: Int): Float = when (i) {
+    internal fun pz(e: Int, i: Int): Float = when (i) {
         0 -> vertexZ[from[e]]
         pointCount(e) - 1 -> vertexZ[to[e]]
         else -> inner[2 * (first[e] + i - 1) + 1]
+    }
+
+    internal fun start(e: Int) = from[e]
+    internal fun end(e: Int) = to[e]
+
+    /** Komp vagy megfordulás. */
+    internal fun isSpecial(e: Int) = flags[e] != 0.toByte()
+
+    internal fun distance(v: Int, w: Int) = hypot(vertexX[v] - vertexX[w], vertexZ[v] - vertexZ[w])
+
+    internal fun length(e: Int): Double {
+        var sum = 0.0
+        forEachSegment(e) { ax, az, bx, bz -> sum += hypot(bx - ax, bz - az) }
+        return sum
+    }
+
+    internal inline fun forEachRoad(v: Int, block: (Int) -> Unit) {
+        for (n in outStart[v] until outStart[v + 1]) if (!isSpecial(outEdges[n])) block(outEdges[n])
     }
 
     private inline fun forEachSegment(e: Int, block: (Float, Float, Float, Float) -> Unit) {
@@ -450,7 +468,7 @@ class RoadGraph private constructor(
         val plain = Route(points.toArray(), ferry.toBooleanArray(), distance[reached] + (end?.before ?: 0.0))
         val vertices = IntArray(path.size + 1) { if (it == 0) start.vertex else to[path[it - 1]] }
         return Route(
-            plain.points, plain.ferry, plain.length, maneuvers(whole, startsAt, plain.along), vertices, startsAt,
+            plain.points, plain.ferry, plain.length, maneuvers(whole, startsAt, plain), vertices, startsAt,
         )
     }
 
@@ -588,14 +606,16 @@ class RoadGraph private constructor(
         }
     }
 
-    private fun maneuvers(path: List<Int>, startsAt: IntArray, along: DoubleArray): List<Maneuver> {
-        val result = ArrayList<Maneuver>()
+    private fun maneuvers(path: List<Int>, startsAt: IntArray, route: Route): List<Maneuver> {
+        val along = route.along
+        // Utasítás és az útvonal hozzá tartozó élei.
+        val found = ArrayList<Pair<IntRange, Maneuver>>()
         var i = 0
         while (i < path.size) {
             val e = path[i]
             val here = along[startsAt[i]]
-            if (isFerry(e)) result.add(Maneuver(Action.FERRY, here))
-            if (flags[e] == FLAG_U_TURN) result.add(Maneuver(Action.U_TURN, here, angle = 180))
+            if (isFerry(e)) found.add(i..i to Maneuver(Action.FERRY, here))
+            if (flags[e] == FLAG_U_TURN) found.add(i..i to Maneuver(Action.U_TURN, here, angle = 180))
             val approach = approaches[from[e]]
             var passed = 1
             if (approach != null) {
@@ -607,14 +627,22 @@ class RoadGraph private constructor(
                         val reachable = approach.exits.filterIndexed { n, _ -> mask shr n and 1 == 1 }
                         Lane(reachable.map { laneArrow(it) }.distinct().sortedBy { arrowAngle(it) }, mask shr index and 1 == 1)
                     }
-                    result.add(Maneuver(exit.action, here + exit.offset, here, exit.number, exit.angle, lanes))
+                    found.add(i..j to Maneuver(exit.action, here + exit.offset, here, exit.number, exit.angle, lanes))
                     passed = j - i + 1
                     break@search
                 }
             }
             i += passed
         }
+        for (ring in RingFinder(this).along(path, startsAt, route)) {
+            val parts = found.filter { it.first.first <= ring.first.last && it.first.last >= ring.first.first }
+            // Az egyetlen elemből álló körforgalmat a térképfájl is ismeri.
+            if (parts.any { it.second.action == Action.ROUNDABOUT }) continue
+            found.removeAll(parts)
+            found.add(ring)
+        }
         val arrival = along.last()
+        val result = found.map { it.second }.sortedBy { it.at }.toMutableList()
         result.removeAll { it.at > arrival }
         result.add(Maneuver(Action.ARRIVE, arrival))
         return result
@@ -748,9 +776,9 @@ internal class FloatList {
 }
 
 /** Egyszerű bináris kupac (prioritás, csúcs) párokkal, dobozolás nélkül. */
-private class MinQueue {
-    private var keys = FloatArray(1024)
-    private var values = IntArray(1024)
+internal class MinQueue(capacity: Int = 1024) {
+    private var keys = FloatArray(capacity)
+    private var values = IntArray(capacity)
     private var size = 0
     val isEmpty: Boolean get() = size == 0
 

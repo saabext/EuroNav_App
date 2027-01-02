@@ -146,6 +146,9 @@ check(math.isclose(t["heading"], -0.75 * 2 * math.pi), "irány a Windows-híd sz
 check((t["brand"], t["model"], t["fuelCapacityLiters"], t["maxRpm"], t["fuelLiters"], t["fuelAvgConsumptionLPer100Km"], t["damagePercent"])
       == ("Škoda", 'Próba "1"', 600.0, 2100.0, 410.5, 25.0, 12.5), "kamion adatai")
 check(m["driver"] == {"nextRestStopMinutes": 420, "gameTimeLabel": "08:05", "gameDay": "Thu"}, "játékidő és pihenő")
+for left in (541, 540, 539, 538, 61, 0):
+    say(f"piheno {left}")
+    phone.until(lambda m: m["driver"]["nextRestStopMinutes"] == left, f"a hátralévő vezetési idő követi a játékot ({left} perc)")
 check(m["trailer"]["attached"] and m["trailer"]["damagePercent"] == 50.0, "pótkocsi")
 check(m["job"]["onJob"] is False and m["navigation"]["destinationNeeded"] is False, "nincs fuvar, nincs cél")
 

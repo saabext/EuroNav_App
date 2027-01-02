@@ -12,6 +12,33 @@ private const val KEEP_PLAN_MARGIN = 10.0
 /** Egy játékbeli méter ennyi „térképes” méter a játék kijelzőin. */
 const val MAP_SCALE = 19.0
 
+/** Ennyi játékbeli perc vezetés után már biztosan csökkennie kellett volna. */
+private const val REST_FROZEN_MINUTES = 15
+
+/**
+ * Az 1.60-as játék óta a kötelező pihenő külön kikapcsolható; ekkor a hátralévő idő egy értéken áll.
+ * Az álló számot félrevezető volna kiírni.
+ */
+class RestWatch {
+    private var rest = -1.0
+    private var minute = -1
+    private var driven = 0
+
+    fun check(telemetry: Telemetry): Telemetry {
+        val now = gameMinutes(telemetry.gameTime) ?: return telemetry
+        if (telemetry.restMinutes != rest) {
+            rest = telemetry.restMinutes
+            driven = 0
+        } else if (minute >= 0 && telemetry.speedKmh > 5 && !telemetry.paused) {
+            // Kompnál, alvásnál nagyot ugrik az óra: az nem vezetés.
+            val passed = (now - minute + 1440) % 1440
+            if (passed <= 3) driven += passed
+        }
+        minute = now
+        return if (rest > 0 && driven >= REST_FROZEN_MINUTES) telemetry.copy(restCounted = false) else telemetry
+    }
+}
+
 class RestAdvisor {
     private var seen = false
     private var planning = false
