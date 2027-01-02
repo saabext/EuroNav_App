@@ -31,11 +31,11 @@ private fun DrawScope.shape(vararg points: Float, color: Color, line: Float = 0f
 fun DrawScope.targetIcon(color: Color) {
     val u = size.minDimension / 24f
     val c = Offset(12 * u, 10 * u)
-    shape(6.6f, 15f, 17.4f, 15f, 12f, 23f, color = color)
-    drawCircle(color, 7.4f * u, c, style = Stroke(2f * u))
-    drawCircle(color, 2.8f * u, c)
+    shape(5.2f, 14.2f, 8.6f, 17f, 15.4f, 17f, 18.8f, 14.2f, 12f, 23.4f, color = color)
+    drawCircle(color, 7f * u, c, style = Stroke(2.2f * u))
+    drawCircle(color, 2.7f * u, c)
     val ticks = listOf(Offset(0f, -1f), Offset(1f, 0f), Offset(-1f, 0f))
-    for (d in ticks) drawLine(color, c + d * (5.2f * u), c + d * (10.2f * u), 1.8f * u, StrokeCap.Round)
+    for (d in ticks) drawLine(color, c + d * (4.6f * u), c + d * (9.8f * u), 1.7f * u, StrokeCap.Round)
 }
 
 /** Doboz: a fuvar adatai. */

@@ -3,7 +3,7 @@
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 OUT=$(mktemp -d)
-python3 "$HERE/hid.py" "$2" >"$OUT/hid.txt" 2>&1 &
+python3 "$HERE/hid.py" "$2" "$OUT/ejjel" >"$OUT/hid.txt" 2>&1 &
 BRIDGE=$!
 trap 'kill $BRIDGE 2>/dev/null || true' EXIT
 DEVICE=$(xcrun simctl list devices available | grep -E 'iPhone (Air|16) \(' | tail -1 | grep -oE '[0-9A-F-]{36}')
@@ -31,7 +31,7 @@ shot() {
 }
 sleep 20; shot elso
 sleep 15; shot masodik
-sleep 20; shot ejszaka
+touch "$OUT/ejjel"; sleep 20; shot ejszaka
 echo "--- app"; head -c 6000 "$OUT/app.txt"
 echo "--- híd"; sed -E 's/ HTTP.*" / /' "$OUT/hid.txt" | sort | uniq -c | sort -rn | head -30
 xcrun simctl spawn "$DEVICE" launchctl list | grep -q com.euronav.app || { echo "HIBA: az app leállt"; exit 1; }
