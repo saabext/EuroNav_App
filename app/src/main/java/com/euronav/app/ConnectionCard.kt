@@ -3,7 +3,6 @@ package com.euronav.app
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.provider.Settings
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -13,14 +12,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-
-private val Alarm = Color(0xFFB3261E)
 
 /** A felső sáv, amíg nem jön adat a játékból: mi a gond, és mit lehet tenni. */
 @Composable
@@ -59,13 +55,13 @@ fun ConnectionCard(
         }
     }
     val network = problem == NetworkProblem.NO_WIFI || problem == NetworkProblem.WRONG_NETWORK
-    val shape = RoundedCornerShape(22.dp)
+    val ink = if (network) Color.White else colors.ink
+    val soft = if (network) Color(0xFFF6E3E1) else colors.sub
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .shadow(8.dp, shape)
-            .clip(shape)
-            .background(if (network) Alarm else colors.top)
+            .then(if (network) Modifier.panel(AlarmRed, AlarmRed, Color(0x66FFFFFF), 18.dp) else Modifier.glass(colors, 18.dp))
+            .clip(RoundedCornerShape(18.dp))
             .clickable(enabled = problem != null) {
                 try {
                     context.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS))
@@ -75,12 +71,12 @@ fun ConnectionCard(
             }
             .padding(horizontal = 20.dp, vertical = 14.dp),
     ) {
-        Text(title, color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold)
-        Text(detail, color = Color(0xFFF1F3F9), fontSize = 15.sp)
+        Text(title, color = ink, fontSize = 26.sp, lineHeight = 31.sp, fontWeight = FontWeight.Bold)
+        Text(detail, color = soft, fontSize = 15.sp, lineHeight = 20.sp)
         if (problem != null) {
             Text(
                 if (network) "Koppints ide a Wi-Fi beállításokhoz. Utána magától visszacsatlakozik." else "Koppints ide a Wi-Fi beállításokhoz.",
-                color = Color(0xFFF1F3F9),
+                color = ink,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,
             )

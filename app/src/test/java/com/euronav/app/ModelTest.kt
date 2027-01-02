@@ -60,7 +60,5 @@ class ModelTest {
         assertEquals(false, isFuelLow(Telemetry()))
         assertEquals(true, isFuelLow(Telemetry(fuelLiters = 100.0, fuelCapacity = 1041.0)))
         assertEquals(true, isFuelLow(Telemetry(fuelLiters = 300.0, fuelCapacity = 1041.0, fuelWarning = true)))
-        assertEquals("7:12", shortDuration(432))
-        assertEquals("0:05", shortDuration(5))
     }
 }

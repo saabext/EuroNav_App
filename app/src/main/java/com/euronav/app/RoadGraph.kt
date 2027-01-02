@@ -111,8 +111,6 @@ class RoadGraph private constructor(
     private val outEdges = IntArray(edgeCount)
     private val cells = HashMap<Long, IntList>()
 
-    private val roadCells = HashMap<Long, IntList>()
-
     init {
         for (a in from) outStart[a + 1]++
         for (i in 1..vertexCount) outStart[i] += outStart[i - 1]
@@ -120,10 +118,6 @@ class RoadGraph private constructor(
         for (e in 0 until edgeCount) outEdges[next[from[e]]++] = e
         for (e in 0 until edgeCount) {
             if (isFerry(e)) continue
-            if (flags[e] != FLAG_U_TURN) {
-                val cell = detailKey(detailCell(vertexX[from[e]].toDouble()), detailCell(vertexZ[from[e]].toDouble()))
-                roadCells.getOrPut(cell) { IntList() }.addUnlessLast(e)
-            }
             forEachSegment(e) { ax, az, bx, bz ->
                 for (cx in cell(min(ax, bx))..cell(max(ax, bx))) {
                     for (cz in cell(min(az, bz))..cell(max(az, bz))) {
@@ -153,15 +147,6 @@ class RoadGraph private constructor(
 
     private inline fun forEachSegment(e: Int, block: (Float, Float, Float, Float) -> Unit) {
         for (i in 0 until pointCount(e) - 1) block(px(e, i), pz(e, i), px(e, i + 1), pz(e, i + 1))
-    }
-
-    /** A négyzetben kezdődő sávok vonala (x0,z0,x1,z1,…) a térkép kirajzolásához. */
-    fun forEachRoadIn(cx: Int, cz: Int, block: (FloatArray) -> Unit) {
-        val list = roadCells[detailKey(cx, cz)] ?: return
-        for (n in 0 until list.size) {
-            val e = list[n]
-            block(FloatArray(2 * pointCount(e)) { if (it % 2 == 0) px(e, it / 2) else pz(e, it / 2) })
-        }
     }
 
     /** Induló él: a kamion a `segment`. szakaszán, a (x, z) vetületi pontban áll. */

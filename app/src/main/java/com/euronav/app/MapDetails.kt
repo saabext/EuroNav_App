@@ -4,8 +4,6 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
-import android.graphics.ColorMatrix
-import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
@@ -34,9 +32,7 @@ private const val SHAPES_UNTIL = 3.2
 private const val SHAPES_AHEAD = 1.2f
 
 /** Az épületek eddig a nézetig látszanak. */
-private const val BUILDINGS_UNTIL = 2.1
-
-private const val LANE_WIDTH = 4.9f
+const val BUILDINGS_UNTIL = 2.1
 
 /** Egy elkészített darab mérete képpontban, körben egy képpont átfedéssel a szomszédokkal. */
 private const val PATCH = 512
@@ -44,12 +40,11 @@ private const val MAX_PATCHES = 130
 private const val WORKERS = 3
 private const val MAX_CELLS = 220
 
-private const val GROUND = 0xFF484E66.toInt()
-private const val BUILDING = 0xFF6A7190.toInt()
-private const val BUILDING_EDGE = 0xFF8A92B0.toInt()
+/** Ennél szélesebb (méter) az út főút: más színű, mint a mellékutak. */
+private const val MAJOR_WIDTH = 10.5f
 
-/** Burkolat (a sávok ennél világosabbak), telephely, épület, zöldterület. */
-private val AREA_COLORS = intArrayOf(0xFFD6DAE6.toInt(), 0xFFECCB99.toInt(), 0xFFE1A338.toInt(), 0xFFAACB96.toInt())
+/** Az utak szegélye képpontban. */
+private const val EDGE_PIXELS = 2.5
 
 /**
  * Éles közeli térkép alakzatokból. A háttérben darabokban (képként) készül el az éppen szükséges
@@ -57,7 +52,6 @@ private val AREA_COLORS = intArrayOf(0xFFD6DAE6.toInt(), 0xFFECCB99.toInt(), 0xF
  */
 class MapDetails(context: Context, private val scope: CoroutineScope) {
     private class Cell(
-        val lanes: Path,
         val buildings: Path,
         val areas: Array<Path?>,
         val pieces: Array<Path?>,
@@ -65,7 +59,7 @@ class MapDetails(context: Context, private val scope: CoroutineScope) {
     )
 
     /** Amiből rajzolunk; ha bármelyik változik, minden darab újra készül. */
-    private class Source(val shapes: MapShapes, val buildings: Buildings?, val graph: RoadGraph?) {
+    private class Source(val shapes: MapShapes, val buildings: Buildings?) {
         private val cells = object : LinkedHashMap<Long, Cell>(64, 0.75f, true) {
             override fun removeEldestEntry(eldest: Map.Entry<Long, Cell>) = size > MAX_CELLS
         }
@@ -79,23 +73,17 @@ class MapDetails(context: Context, private val scope: CoroutineScope) {
         }
 
         private fun build(cx: Int, cz: Int): Cell {
-            val lanes = Path()
-            val originX = (cx * DETAIL_CELL).toFloat()
-            val originZ = (cz * DETAIL_CELL).toFloat()
-            graph?.forEachRoadIn(cx, cz) { line ->
-                lanes.moveTo(line[0] - originX, line[1] - originZ)
-                for (i in 2 until line.size step 2) lanes.lineTo(line[i] - originX, line[i + 1] - originZ)
-            }
             val houses = Path()
             for (c in buildings?.inCell(cx, cz).orEmpty()) houses.polygon(c)
             val areas = arrayOfNulls<Path>(16)
-            val pieces = arrayOfNulls<Path>(2)
+            // Alsó réteg mellék- és főút, majd a felső réteg ugyanígy.
+            val pieces = arrayOfNulls<Path>(4)
             val surfaces = HashMap<Float, Path>()
             shapes.forEachArea(cx, cz) { layer, corners ->
                 (areas[layer] ?: Path().also { areas[layer] = it }).polygon(corners)
             }
-            shapes.forEachPiece(cx, cz) { over, corners ->
-                val layer = if (over) 1 else 0
+            shapes.forEachPiece(cx, cz, MAJOR_WIDTH) { over, major, corners ->
+                val layer = (if (over) 2 else 0) + (if (major) 1 else 0)
                 (pieces[layer] ?: Path().also { pieces[layer] = it }).polygon(corners)
             }
             shapes.forEachRoad(cx, cz) { width, line ->
@@ -105,8 +93,8 @@ class MapDetails(context: Context, private val scope: CoroutineScope) {
             }
             // A befoglaló méretet előre kiszámoljuk: onnantól több szálról is rajzolható.
             val box = RectF()
-            (areas.toList() + pieces + surfaces.values + lanes + houses).forEach { it?.computeBounds(box, true) }
-            return Cell(lanes, houses, areas, pieces, surfaces)
+            (areas.toList() + pieces + surfaces.values + houses).forEach { it?.computeBounds(box, true) }
+            return Cell(houses, areas, pieces, surfaces)
         }
 
         private fun Path.polygon(corners: FloatArray) {
@@ -116,12 +104,12 @@ class MapDetails(context: Context, private val scope: CoroutineScope) {
         }
     }
 
-    private data class Key(val level: Int, val x: Int, val z: Int)
+    private data class Key(val level: Int, val x: Int, val z: Int, val night: Boolean)
 
     private val shapesFile = BridgeFile(context, "map.bin")
     private val buildingsFile = BridgeFile(context, "buildings.bin")
     private var shapes by mutableStateOf<MapShapes?>(null)
-    private var buildings by mutableStateOf<Buildings?>(null)
+    var buildings by mutableStateOf<Buildings?>(null)
 
     /** Útszámok, határátkelők és más táblák; a térképképekre ezek rá vannak rajzolva. */
     val icons: List<MapIcon> get() = shapes?.icons.orEmpty()
@@ -161,7 +149,6 @@ class MapDetails(context: Context, private val scope: CoroutineScope) {
     private var version by mutableIntStateOf(0)
 
     private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
-    private val nightFilter = ColorMatrixColorFilter(ColorMatrix().apply { setScale(0.45f, 0.48f, 0.6f, 1f) })
     private val target = RectF()
 
     /**
@@ -170,7 +157,6 @@ class MapDetails(context: Context, private val scope: CoroutineScope) {
      */
     fun draw(
         canvas: Canvas,
-        network: RoadGraph?,
         night: Boolean,
         anchorX: Float,
         anchorY: Float,
@@ -186,8 +172,8 @@ class MapDetails(context: Context, private val scope: CoroutineScope) {
         val houses = buildings
         if (surface == null || unitsPerDp > SHAPES_UNTIL) return
         val old = source
-        if (old == null || old.shapes !== surface || old.buildings !== houses || old.graph !== network) {
-            source = Source(surface, houses, network)
+        if (old == null || old.shapes !== surface || old.buildings !== houses) {
+            source = Source(surface, houses)
             patches.clear()
             rendering.clear()
         }
@@ -215,7 +201,6 @@ class MapDetails(context: Context, private val scope: CoroutineScope) {
             canvas.drawBitmap(bitmap, null, target, paint)
         }
 
-        paint.colorFilter = if (night) nightFilter else null
         val ready = ArrayList<Key>()
         val missing = ArrayList<Pair<Key, Double>>()
         for (x in floor((centerX - reach) / side).toInt()..floor((centerX + reach) / side).toInt()) {
@@ -224,7 +209,7 @@ class MapDetails(context: Context, private val scope: CoroutineScope) {
                 val middleZ = (z + 0.5) * side
                 // Kicsit nagyobb körben készítjük elő, hogy mire odaérünk, meglegyen.
                 if (!visible(middleX, middleZ, side * 1.1)) continue
-                val key = Key(level, x, z)
+                val key = Key(level, x, z, night)
                 if (key in patches) ready.add(key) else missing.add(key to hypot(middleX - centerX, middleZ - centerZ))
             }
         }
@@ -232,7 +217,7 @@ class MapDetails(context: Context, private val scope: CoroutineScope) {
             // Amíg készülnek, a más nagyításhoz már meglévő darabok töltik ki a helyüket.
             for (other in listOf(level + 2, level + 1, level - 1)) {
                 val size = PATCH * base * 2.0.pow(other)
-                for (key in patches.keys.filter { it.level == other }) {
+                for (key in patches.keys.filter { it.level == other && it.night == night }) {
                     if (visible((key.x + 0.5) * size, (key.z + 0.5) * size, size * 0.71)) place(key, patches.getValue(key), size)
                 }
             }
@@ -267,7 +252,8 @@ class MapDetails(context: Context, private val scope: CoroutineScope) {
         val full = side + 2 * resolution
         val bitmap = Bitmap.createBitmap(PATCH + 2, PATCH + 2, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
-        canvas.drawColor(GROUND)
+        val colors = mapColors(key.night)
+        canvas.drawColor(colors.land)
         val cells = ArrayList<Triple<Int, Int, Cell>>()
         for (cx in detailCell(left)..detailCell(left + full)) {
             for (cz in detailCell(top)..detailCell(top + full)) cells.add(Triple(cx, cz, from.cell(cx, cz)))
@@ -289,40 +275,56 @@ class MapDetails(context: Context, private val scope: CoroutineScope) {
             }
         }
 
+        val areaColors = intArrayOf(colors.yard, colors.sand, colors.block, colors.green)
         fun areas(layers: IntRange) {
             for (layer in layers) {
-                fill.color = AREA_COLORS[layer % 4]
+                fill.color = areaColors[layer % 4]
                 each { cell -> cell.areas[layer]?.let { canvas.drawPath(it, fill) } }
             }
         }
 
+        // Előbb minden út szegélye, utána a burkolatok, így a csomópontokban nem fut vonal az úton át.
+        val edge = (EDGE_PIXELS * 2 * resolution).toFloat()
+        fun edges(layer: Int) {
+            stroke.color = colors.roadEdge
+            stroke.strokeWidth = edge
+            each { cell -> for (n in 0..1) cell.pieces[layer + n]?.let { canvas.drawPath(it, stroke) } }
+        }
+
         fun pieces(layer: Int) {
-            fill.color = AREA_COLORS[0]
-            each { cell -> cell.pieces[layer]?.let { canvas.drawPath(it, fill) } }
+            for (n in 0..1) {
+                fill.color = if (n == 0) colors.minorRoad else colors.majorRoad
+                each { cell -> cell.pieces[layer + n]?.let { canvas.drawPath(it, fill) } }
+            }
+        }
+
+        fun roads(grow: Float, color: (Float) -> Int) {
+            for (major in listOf(true, false)) each { cell ->
+                for ((width, path) in cell.roads) {
+                    if (width >= MAJOR_WIDTH != major) continue
+                    stroke.color = color(width)
+                    stroke.strokeWidth = width + grow
+                    canvas.drawPath(path, stroke)
+                }
+            }
         }
         areas(0..11)
         if (resolution / base * CLOSEST_ZOOM <= BUILDINGS_UNTIL) {
-            fill.color = BUILDING
-            stroke.color = BUILDING_EDGE
+            fill.color = colors.roof
+            stroke.color = colors.houseLine
             stroke.strokeWidth = (1.5 * resolution).toFloat()
             each {
                 canvas.drawPath(it.buildings, fill)
                 canvas.drawPath(it.buildings, stroke)
             }
         }
+        edges(0)
+        roads(edge) { colors.roadEdge }
         pieces(0)
+        roads(0f) { if (it >= MAJOR_WIDTH) colors.majorRoad else colors.minorRoad }
         areas(12..15)
-        pieces(1)
-        stroke.color = AREA_COLORS[0]
-        each { cell ->
-            for ((width, path) in cell.roads) {
-                stroke.strokeWidth = width
-                canvas.drawPath(path, stroke)
-            }
-        }
-        stroke.color = -1
-        stroke.strokeWidth = LANE_WIDTH
-        each { canvas.drawPath(it.lanes, stroke) }
+        edges(2)
+        pieces(2)
         // A videomemóriába már itt, a háttérben kerül át, nem az első megjelenítésekor.
         return bitmap.copy(Bitmap.Config.HARDWARE, false)?.also { bitmap.recycle() } ?: bitmap
     }

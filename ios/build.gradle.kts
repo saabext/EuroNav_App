@@ -10,7 +10,7 @@ plugins {
  */
 val sharedSources = tasks.register<Sync>("sharedSources") {
     from("../app/src/main/java")
-    exclude("**/Speaker.kt", "**/WifiMonitor.kt")
+    exclude("**/Speaker.kt", "**/PhoneStyle.kt", "**/WifiMonitor.kt")
     into(layout.buildDirectory.dir("shared/main"))
 }
 val sharedTests = tasks.register<Sync>("sharedTests") {

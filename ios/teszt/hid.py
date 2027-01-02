@@ -3,20 +3,24 @@ import base64, hashlib, http.server, json, math, pathlib, socketserver, struct, 
 
 tiles = pathlib.Path(sys.argv[1]).resolve()
 START = time.time()
+first = [None]  # az első kapcsolódás ideje; 45 másodperccel később a játékban éjszaka lesz
 
 
 def frame():
+    first[0] = first[0] or time.time()
+    clock = "12:05" if time.time() - first[0] < 45 else "22:05"
     t = time.time() - START
     speed = 20.0
     x = -2900 + (t * speed) % 2800
     return {
         "timestamp": int(time.time() * 1000), "source": "teszt", "gamePaused": False,
-        "truck": {"x": x, "y": 0, "z": -2997.75, "heading": math.pi / 2, "speedKmh": speed * 3.6, "speedLimitKmh": 80},
+        "truck": {"x": x, "y": 0, "z": -2997.75, "heading": math.pi / 2, "speedKmh": speed * 3.6, "speedLimitKmh": 80,
+                  "fuelLiters": 640, "fuelCapacityLiters": 1000, "fuelCapacity": 1000},
         "trailer": {"attached": True},
-        "job": {"onJob": True, "cargo": "Őszibarack", "cargoMassTonnes": 15.3, "cargoLoaded": True, "sourceCity": "Város 0", "sourceCompany": "Gnt",
+        "job": {"onJob": True, "cargo": "Erdészeti faanyag", "cargoMassTonnes": 15.3, "cargoLoaded": True, "sourceCity": "Város 0", "sourceCompany": "Gnt",
                 "sourceCompanyId": "gnt", "destinationCity": "Város 1", "destinationCompany": "Gnt", "destinationCompanyId": "gnt",
                 "income": 19200, "remainingDeliveryMinutes": 715, "cargoDamage": 0},
-        "driver": {"nextRestStopMinutes": 420, "gameTimeLabel": "12:05", "gameDay": "Mon"},
+        "driver": {"nextRestStopMinutes": 420, "gameTimeLabel": clock, "gameDay": "Mon"},
         "navigation": {"navigationSpeedLimit": 80, "distanceRemainingMeters": max(0, -20 - x), "timeRemainingSeconds": 600, "destinationNeeded": False,
                        "destination": None},
     }

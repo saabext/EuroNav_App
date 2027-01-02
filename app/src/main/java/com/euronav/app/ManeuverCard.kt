@@ -34,47 +34,53 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.cos
 import kotlin.math.sin
 
-private val Soft = Color(0xFFD5DCEC)
-private val LaneGood = Color(0xFF2B7BFF)
-private val LaneDim = Color(0xFF7E8798)
+private val LaneGood = Color(0xFF1784FF)
 
 /** A következő irányváltás: nyíl, távolság, utasítás és alatta a sávok. */
 @Composable
-fun ManeuverContent(guidance: Guidance, destination: String) {
+fun ManeuverContent(guidance: Guidance, destination: String, colors: Palette) {
     val next = guidance.next
     Row(verticalAlignment = Alignment.CenterVertically) {
-        ManeuverIcon(next, Modifier.size(64.dp))
-        Spacer(Modifier.width(16.dp))
+        ManeuverIcon(next, colors.ink, Modifier.size(58.dp))
+        Spacer(Modifier.width(22.dp))
         Column(Modifier.weight(1f)) {
             Text(
                 formatDistance(guidance.distance),
-                color = Color.White,
-                fontSize = 34.sp,
-                fontWeight = FontWeight.ExtraBold,
+                color = colors.ink,
+                fontSize = 40.sp,
+                lineHeight = 44.sp,
+                fontWeight = FontWeight.Bold,
                 maxLines = 1,
             )
-            val text = if (next.action == Action.ARRIVE && destination.isNotBlank()) destination else next.text
-            Text(text, color = Soft, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val arriving = next.action == Action.ARRIVE && destination.isNotBlank()
+            Text(
+                if (arriving) destination else next.text,
+                color = colors.sub,
+                fontSize = if (arriving) 17.sp else 21.sp,
+                lineHeight = if (arriving) 21.sp else 26.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
         guidance.then?.let {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("Utána", color = Soft, fontSize = 12.sp)
-                ManeuverIcon(it, Modifier.size(32.dp))
+                Text("Utána", color = colors.sub, fontSize = 12.sp)
+                ManeuverIcon(it, colors.ink, Modifier.size(32.dp))
             }
         }
     }
     guidance.laneChoice?.let { junction ->
         Spacer(Modifier.height(10.dp))
         if (junction !== guidance.next) {
-            Text("${formatDistance(guidance.laneDistance)}: maradj egyenesen", color = Soft, fontSize = 13.sp)
+            Text("${formatDistance(guidance.laneDistance)}: maradj egyenesen", color = colors.sub, fontSize = 13.sp)
             Spacer(Modifier.height(4.dp))
         }
-        LaneStrip(junction.lanes)
+        LaneStrip(junction.lanes, colors)
     }
 }
 
 @Composable
-private fun LaneStrip(lanes: List<Lane>) {
+private fun LaneStrip(lanes: List<Lane>, colors: Palette) {
     val good = lanes.indices.filter { lanes[it].good }.joinToString { "${it + 1}." }
     Row(
         modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Jó sáv balról: $good a ${lanes.size} közül" },
@@ -84,11 +90,11 @@ private fun LaneStrip(lanes: List<Lane>) {
             Box(
                 modifier = Modifier
                     .size(width = 44.dp, height = 48.dp)
-                    .background(if (lane.good) LaneGood else Color(0x1FFFFFFF), RoundedCornerShape(10.dp)),
+                    .background(if (lane.good) LaneGood else colors.ink.copy(alpha = 0.09f), RoundedCornerShape(10.dp)),
                 contentAlignment = Alignment.Center,
             ) {
                 Canvas(Modifier.size(34.dp)) {
-                    val color = if (lane.good) Color.White else LaneDim
+                    val color = if (lane.good) Color.White else colors.sub.copy(alpha = 0.7f)
                     if (lane.arrows.isEmpty()) {
                         cross(color)
                     } else {
@@ -103,16 +109,16 @@ private fun LaneStrip(lanes: List<Lane>) {
 }
 
 @Composable
-private fun ManeuverIcon(maneuver: Maneuver, modifier: Modifier) {
+private fun ManeuverIcon(maneuver: Maneuver, color: Color, modifier: Modifier) {
     Canvas(modifier.semantics { contentDescription = maneuver.text }) {
-        val width = size.minDimension * 0.11f
+        val width = size.minDimension * 0.15f
         when (maneuver.action) {
-            Action.ROUNDABOUT -> roundabout(maneuver.angle.toFloat(), Color.White, width)
-            Action.FERRY -> ferry(Color.White, width)
-            Action.ARRIVE -> flag(Color.White, width)
+            Action.ROUNDABOUT -> roundabout(maneuver.angle.toFloat(), color, width * 0.85f)
+            Action.FERRY -> ferry(color, width * 0.75f)
+            Action.ARRIVE -> flag(color, width * 0.75f)
             Action.PARKING -> parking(center, size.minDimension / 26f, fuel = false)
             Action.REST_AREA -> parking(center, size.minDimension / 42f, fuel = true)
-            else -> bentArrow(arrowAngle(maneuver.action).toFloat(), Color.White, width)
+            else -> bentArrow(arrowAngle(maneuver.action).toFloat(), color, width)
         }
     }
 }
@@ -134,6 +140,7 @@ private fun DrawScope.arrowHead(tip: Offset, dir: Offset, length: Float, color: 
         close()
     }
     drawPath(head, color)
+    drawPath(head, color, style = Stroke(length * 0.16f, join = StrokeJoin.Round))
 }
 
 /**
@@ -142,8 +149,8 @@ private fun DrawScope.arrowHead(tip: Offset, dir: Offset, length: Float, color: 
  */
 private fun DrawScope.bentArrow(angle: Float, color: Color, width: Float, shared: Boolean = false) {
     val s = size.minDimension
-    val stroke = Stroke(width, cap = StrokeCap.Round, join = StrokeJoin.Round)
-    val head = width * 2.4f
+    val stroke = Stroke(width, cap = StrokeCap.Butt, join = StrokeJoin.Round)
+    val head = width * if (shared) 2.2f else 1.9f
     if (angle <= -179f) {
         val left = s * 0.28f
         val right = s * 0.72f

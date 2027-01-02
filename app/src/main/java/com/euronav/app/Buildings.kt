@@ -15,11 +15,14 @@ fun detailCell(v: Double): Int = floor(v / DETAIL_CELL).toInt()
 fun detailKey(cx: Int, cz: Int): Long = (cx.toLong() shl 32) or (cz.toLong() and 0xffffffffL)
 
 /** Az épületek alaprajza (téglalapok) a `buildings.bin` fájlból. */
-class Buildings private constructor(private val cells: Map<Long, List<FloatArray>>) {
+class Buildings private constructor(private val cells: Map<Long, List<FloatArray>>, private val tall: Map<Long, List<Float>>) {
     val size: Int get() = cells.values.sumOf { it.size }
 
     /** A négyzetben lévő épületek négy sarka (x0,z0,…x3,z3) a négyzet bal felső sarkához képest. */
     fun inCell(cx: Int, cz: Int): List<FloatArray> = cells[detailKey(cx, cz)].orEmpty()
+
+    /** Ugyanezek magassága méterben, azonos sorrendben. */
+    fun heights(cx: Int, cz: Int): List<Float> = tall[detailKey(cx, cz)].orEmpty()
 
     companion object {
         fun read(stream: InputStream): Buildings {
@@ -27,13 +30,14 @@ class Buildings private constructor(private val cells: Map<Long, List<FloatArray
             val magic = ByteArray(4).also { input.readFully(it) }
             require(String(magic) == "ENRB" && input.readInt() == 1) { "Nem épületfájl" }
             val cells = HashMap<Long, MutableList<FloatArray>>()
+            val tall = HashMap<Long, MutableList<Float>>()
             repeat(input.readInt()) {
                 val x = input.readInt() / 10.0
                 val z = input.readInt() / 10.0
                 val halfWidth = input.readUnsignedShort() / 20.0
                 val halfDepth = input.readUnsignedShort() / 20.0
                 val angle = input.readUnsignedShort() * 2 * PI / 65536
-                input.readUnsignedByte() // magasság, egyelőre nem rajzoljuk
+                val height = input.readUnsignedByte().toFloat()
                 val cx = detailCell(x)
                 val cz = detailCell(z)
                 val c = cos(angle)
@@ -46,8 +50,9 @@ class Buildings private constructor(private val cells: Map<Long, List<FloatArray
                     corners[2 * i + 1] = (z - cz * DETAIL_CELL + u * s + v * c).toFloat()
                 }
                 cells.getOrPut(detailKey(cx, cz)) { ArrayList() }.add(corners)
+                tall.getOrPut(detailKey(cx, cz)) { ArrayList() }.add(height)
             }
-            return Buildings(cells)
+            return Buildings(cells, tall)
         }
     }
 }

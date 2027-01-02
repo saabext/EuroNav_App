@@ -25,12 +25,13 @@ done
 connected || { echo "HIBA: az app nem indult el"; exit 1; }
 shot() {
   xcrun simctl io "$DEVICE" screenshot "$OUT/$1.png" >/dev/null 2>&1
-  sips -Z 1000 -s format jpeg -s formatOptions 55 "$OUT/$1.png" --out "$OUT/$1.jpg" >/dev/null
+  sips -Z 1400 -s format jpeg -s formatOptions 70 "$OUT/$1.png" --out "$OUT/$1.jpg" >/dev/null
   # A képek a naplóból is visszanyerhetők: a kép neve után egy base64-sor.
   echo "SHOT $1 $(base64 -i "$OUT/$1.jpg" | tr -d '\n')"
 }
 sleep 20; shot elso
 sleep 15; shot masodik
+sleep 20; shot ejszaka
 echo "--- app"; head -c 6000 "$OUT/app.txt"
 echo "--- híd"; sed -E 's/ HTTP.*" / /' "$OUT/hid.txt" | sort | uniq -c | sort -rn | head -30
 xcrun simctl spawn "$DEVICE" launchctl list | grep -q com.euronav.app || { echo "HIBA: az app leállt"; exit 1; }

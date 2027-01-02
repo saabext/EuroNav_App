@@ -28,6 +28,11 @@ class Perspective(val width: Float, val height: Float) {
     fun screenX(right: Float, forward: Float): Float = truckX + right * scale(forward)
     fun screenY(forward: Float): Float = truckY - forward * cosine * scale(forward)
 
+    /** Mint a [scale], de a talaj fölött [up] képponttal. */
+    fun scale(forward: Float, up: Float): Float = camera / (camera + forward * sine - up * cosine)
+    fun screenX(right: Float, forward: Float, up: Float): Float = truckX + right * scale(forward, up)
+    fun screenY(forward: Float, up: Float): Float = truckY - (forward * cosine + up * sine) * scale(forward, up)
+
     /** A képernyő pontja alatt lévő hely a térképen (jobbra, előre); null a horizont párájában. */
     fun groundAt(x: Float, y: Float): Pair<Float, Float>? {
         if (y < height * HAZE_FULL) return null

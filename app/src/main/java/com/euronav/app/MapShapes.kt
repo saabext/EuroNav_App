@@ -89,9 +89,9 @@ class MapShapes private constructor(
 
     /**
      * Csomóponti útdarabok sokszögei: trapézok és a két végükön lekerekítő körök, hogy a törésekben ne
-     * maradjon hézag. Az első érték: felső rétegben van-e.
+     * maradjon hézag. Az első érték: felső rétegben van-e, a második: eléri-e a [majorWidth] szélességet.
      */
-    fun forEachPiece(cx: Int, cz: Int, block: (Boolean, FloatArray) -> Unit) {
+    fun forEachPiece(cx: Int, cz: Int, majorWidth: Float, block: (Boolean, Boolean, FloatArray) -> Unit) {
         val list = pieceCells[detailKey(cx, cz)] ?: return
         for (n in 0 until list.size) {
             val p = 6 * list[n]
@@ -109,9 +109,10 @@ class MapShapes private constructor(
             val body = floatArrayOf(
                 x + nx * a, z + nz * a, x2 + nx * b, z2 + nz * b, x2 - nx * b, z2 - nz * b, x - nx * a, z - nz * a,
             )
-            block(over, clockwise(body))
-            block(over, disc(x, z, a))
-            block(over, disc(x2, z2, b))
+            val major = 2 * maxOf(a, b) >= majorWidth
+            block(over, major, clockwise(body))
+            block(over, major, disc(x, z, a))
+            block(over, major, disc(x2, z2, b))
         }
     }
 

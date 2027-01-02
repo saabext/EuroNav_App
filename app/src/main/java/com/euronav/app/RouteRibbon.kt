@@ -1,7 +1,11 @@
 package com.euronav.app
 
+import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.hypot
+import kotlin.math.ln
+import kotlin.math.pow
+import kotlin.math.round
 import kotlin.math.sin
 
 /** Az útvonal egy látható, folyamatos darabja a talajon: (jobbra, előre) párok képpontban a nézet közepétől. */
@@ -126,4 +130,97 @@ fun RoutePiece.ribbon(halfWidth: Float, view: Perspective): FloatArray {
         out[2 * j + 1] = view.screenY(f - nf * stretch)
     }
     return out
+}
+
+/** Egy irányjelző nyíl helye az útvonalon és az út iránya ott (egységvektor), a talajon. */
+class RouteMark(val right: Float, val forward: Float, val dirRight: Float, val dirForward: Float)
+
+/**
+ * Az útvonalra rajzolt irányjelzők a kamion előtt. Az úthoz rögzítettek: a kamion halad el mellettük.
+ * @param spacing nagyjából ekkora közökkel (méter); kettes léptékre kerekítve, hogy nagyításkor se csússzanak
+ */
+fun routeMarks(
+    route: Route,
+    segment: Int,
+    truck: Pose,
+    centerX: Double,
+    centerZ: Double,
+    bearing: Double,
+    unitsPerPx: Double,
+    view: Perspective,
+    spacing: Double,
+): List<RouteMark> {
+    if (segment >= route.size - 1) return emptyList()
+    val c = cos(bearing)
+    val s = sin(bearing)
+    val step = 2.0.pow(round(ln(spacing) / ln(2.0)))
+    val from = route.along[segment] + hypot(truck.x - route.x(segment), truck.z - route.z(segment))
+    val result = ArrayList<RouteMark>()
+    var i = segment
+    var at = ceil((from + spacing * 0.9) / step) * step
+    val until = from + view.height * 1.6 * unitsPerPx
+    while (at < until && at < route.along.last()) {
+        while (i < route.size - 2 && route.along[i + 1] < at) i++
+        val length = route.along[i + 1] - route.along[i]
+        if (length > 0 && !route.ferry[i]) {
+            val t = (at - route.along[i]) / length
+            val dx = (route.x(i + 1) - route.x(i)) / length
+            val dz = (route.z(i + 1) - route.z(i)) / length
+            val x = (route.x(i) + dx * t * length - centerX) / unitsPerPx
+            val z = (route.z(i) + dz * t * length - centerZ) / unitsPerPx
+            val right = (x * c + z * s).toFloat()
+            val forward = (x * s - z * c).toFloat()
+            if (view.isVisible(right, forward, 0f, view.height)) {
+                result.add(RouteMark(right, forward, (dx * c + dz * s).toFloat(), (dx * s - dz * c).toFloat()))
+            }
+        }
+        at += step
+    }
+    return result
+}
+
+/** A már megtett út vége a kamion mögött, [length] méter hosszan; null, ha nem az útvonalon állunk. */
+fun routeTail(
+    route: Route,
+    segment: Int,
+    truck: Pose,
+    centerX: Double,
+    centerZ: Double,
+    bearing: Double,
+    unitsPerPx: Double,
+    length: Double,
+): RoutePiece? {
+    if (segment >= route.size || route.ferry.getOrElse(segment) { false }) return null
+    val points = FloatList()
+    fun add(x: Double, z: Double) {
+        val dx = (x - centerX) / unitsPerPx
+        val dz = (z - centerZ) / unitsPerPx
+        points.add((dx * cos(bearing) + dz * sin(bearing)).toFloat(), (dx * sin(bearing) - dz * cos(bearing)).toFloat())
+    }
+    add(truck.x, truck.z)
+    var x = truck.x
+    var z = truck.z
+    var left = length
+    var i = segment
+    val headX = sin(truck.heading)
+    val headZ = -cos(truck.heading)
+    while (i >= 0 && left > 0) {
+        val dx = route.x(i) - x
+        val dz = route.z(i) - z
+        val step = hypot(dx, dz)
+        // Az útvonal eleje előtt, vagy a kamion elé csúszott pontnál nincs mit húzni.
+        if (i == segment && step > 0.5 && dx * headX + dz * headZ > 0) {
+            i--
+            continue
+        }
+        if (step > 0.5) {
+            val share = minOf(1.0, left / step)
+            x += dx * share
+            z += dz * share
+            add(x, z)
+            left -= step
+        }
+        i--
+    }
+    return if (points.size >= 4) RoutePiece(points.toArray(), false) else null
 }

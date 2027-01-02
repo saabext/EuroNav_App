@@ -1,7 +1,6 @@
 package com.euronav.app
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -18,7 +17,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -37,9 +35,8 @@ fun FriendChip(name: String, friend: Telemetry, me: Telemetry, camera: MapCamera
     Row(
         modifier = Modifier
             .height(56.dp)
-            .shadow(6.dp, shape)
+            .glass(colors, 18.dp)
             .clip(shape)
-            .background(colors.card)
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,

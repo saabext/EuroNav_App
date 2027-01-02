@@ -3,19 +3,20 @@ package com.euronav.app
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -27,41 +28,58 @@ import kotlin.math.roundToInt
 /** Keskeny alsó sáv: rakomány, hátralévő távolság, vezetési idő, üzemanyag. */
 @Composable
 fun BottomBar(telemetry: Telemetry, connected: Boolean, colors: Palette) {
-    val shape = RoundedCornerShape(18.dp)
     Row(
-        modifier = Modifier.fillMaxWidth().height(58.dp).shadow(6.dp, shape).background(colors.card, shape)
-            .padding(horizontal = 14.dp),
+        modifier = Modifier.fillMaxWidth().height(68.dp).glass(colors, 18.dp).padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         val hasJob = connected && telemetry.destinationCity.isNotBlank()
         val hasRoute = connected && telemetry.routeMeters > 0
-        Cell("Rakomány", if (hasJob) telemetry.cargo.ifBlank { "–" } else "Nincs fuvar", colors, Modifier.weight(1f))
-        Cell("Hátravan", if (hasRoute) "${(telemetry.routeMeters / 1000).roundToInt()} km" else "–", colors)
+        val cargo = if (hasJob) telemetry.cargo.ifBlank { "–" } else "Nincs fuvar"
+        Cell("RAKOMÁNY", cargo, colors, Modifier.weight(1f), symbol = if (hasJob) cargoSymbol(telemetry.cargo) else null)
+        Divider(colors)
+        Cell("HÁTRA VAN", if (hasRoute) "${(telemetry.routeMeters / 1000).roundToInt()} km" else "–", colors)
+        Divider(colors)
         val rest = telemetry.restMinutes
         Cell(
-            "Vezetési idő",
-            if (connected) shortDuration(rest.roundToInt()) else "–",
+            "VEZETÉSI IDŐ",
+            if (connected) formatDuration(maxOf(rest.roundToInt(), 0)) else "–",
             colors,
             alert = connected && rest <= REST_NOTICE_MINUTES,
         )
+        Divider(colors)
         val fuel = fuelPercent(telemetry).takeIf { connected }
-        Cell("Üzemanyag", if (fuel != null) "$fuel%" else "–", colors, alert = fuel != null && isFuelLow(telemetry))
+        Cell("TANK", if (fuel != null) "$fuel%" else "–", colors, alert = fuel != null && isFuelLow(telemetry))
     }
 }
 
 @Composable
-private fun Cell(label: String, value: String, colors: Palette, modifier: Modifier = Modifier, alert: Boolean = false) {
-    Column(modifier) {
-        Text(label, color = colors.sub, fontSize = 11.sp, maxLines = 1)
-        Text(
-            value,
-            color = if (alert) Color(0xFFD97A00) else colors.ink,
-            fontSize = 17.sp,
-            fontWeight = FontWeight.ExtraBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+private fun Divider(colors: Palette) {
+    Box(Modifier.padding(horizontal = 9.dp).size(width = 1.dp, height = 36.dp).background(colors.divider))
+}
+
+@Composable
+private fun Cell(
+    label: String,
+    value: String,
+    colors: Palette,
+    modifier: Modifier = Modifier,
+    alert: Boolean = false,
+    symbol: String? = null,
+) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Text(label, color = colors.sub, fontSize = 11.sp, lineHeight = 14.sp, maxLines = 1, softWrap = false)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (symbol != null) Text("$symbol ", fontSize = 14.sp, lineHeight = 21.sp, maxLines = 1, softWrap = false)
+            Text(
+                value,
+                color = if (alert) colors.alert else colors.ink,
+                fontSize = 17.sp,
+                lineHeight = 21.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 
@@ -95,12 +113,11 @@ fun jobDetails(t: Telemetry, restDistance: Double?): List<Pair<String, String>> 
 /** A fuvar részletei; koppintásra bezárul. */
 @Composable
 fun JobPanel(telemetry: Telemetry, restDistance: Double?, colors: Palette, onClose: () -> Unit, modifier: Modifier) {
-    val shape = RoundedCornerShape(22.dp)
     Column(
         modifier = modifier
             .widthIn(max = 320.dp)
-            .shadow(10.dp, shape)
-            .background(colors.card, shape)
+            .glass(colors, 18.dp)
+            .clip(RoundedCornerShape(18.dp))
             .clickable(onClickLabel = "Bezárás", onClick = onClose)
             .padding(horizontal = 18.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),

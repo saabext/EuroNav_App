@@ -56,9 +56,6 @@ fun fuelPercent(t: Telemetry): Int? =
 /** Ideje tankolni: ég a tartalék lámpa, vagy 15% alatt van a tank. */
 fun isFuelLow(t: Telemetry): Boolean = t.fuelWarning || (fuelPercent(t) ?: 100) < 15
 
-/** Óra:perc, a keskeny alsó sávba. */
-fun shortDuration(minutes: Int): String = "%d:%02d".format(maxOf(minutes, 0) / 60, maxOf(minutes, 0) % 60)
-
 /** Kis tűréssel a korlátozás felett haladunk-e. */
 fun isSpeeding(t: Telemetry): Boolean = t.speedLimitKmh > 0 && t.speedKmh > t.speedLimitKmh + 2
 

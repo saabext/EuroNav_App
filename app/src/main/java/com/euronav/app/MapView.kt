@@ -104,7 +104,7 @@ fun MapView(
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .background(mapGround(night))
+            .background(Color(mapColors(night).land))
             .clipToBounds()
             .pointerInput(Unit) {
                 // Egy mozdulaton belül több esemény is jöhet két rajzolás között, ezért helyben is követjük.
@@ -154,6 +154,7 @@ fun MapView(
         val halfWidth = view.halfWidth(view.ahead)
         val fullHeight = view.ahead + view.behind
         val anchorFraction = view.ahead / fullHeight
+        val tileFilter = remember(night) { ColorFilter.colorMatrix(mapColors(night).tiles) }
 
         Box(
             modifier = Modifier
@@ -188,11 +189,7 @@ fun MapView(
                 val toX = floor((centerX + radius - info.x1) / spanX).toInt().coerceIn(0, last)
                 val fromY = floor((centerZ - radius - info.y1) / spanY).toInt().coerceIn(0, last)
                 val toY = floor((centerZ + radius - info.y1) / spanY).toInt().coerceIn(0, last)
-                val filter = if (night) {
-                    ColorFilter.colorMatrix(ColorMatrix().apply { setToScale(0.45f, 0.48f, 0.6f, 1f) })
-                } else {
-                    null
-                }
+                val filter = tileFilter
                 val width = ceil(spanX / unitsPerPx).toInt() + 1
                 val height = ceil(spanY / unitsPerPx).toInt() + 1
 
@@ -249,7 +246,7 @@ fun MapView(
                 rotate(-Math.toDegrees(bearing).toFloat(), anchor) {
                     drawIntoCanvas {
                         details.draw(
-                            it.nativeCanvas, graph, night, anchor.x, anchor.y, centerX, centerZ, bearing, unitsPerDp, density, view,
+                            it.nativeCanvas, night, anchor.x, anchor.y, centerX, centerZ, bearing, unitsPerDp, density, view,
                         )
                     }
                 }
@@ -265,12 +262,23 @@ fun MapView(
             val centerZ = freeView?.z ?: truck.z
             val bearing = freeView?.bearing ?: truck.heading
             val reach = hypot(halfWidth, view.ahead) * unitsPerPx
+            details.buildings?.takeIf { unitsPerDp <= BUILDINGS_UNTIL && details.coversTiles(unitsPerDp) }?.let {
+                drawHouses(houseBlocks(it, centerX, centerZ, bearing, unitsPerPx, view), view, mapColors(night), density)
+            }
             if (route != null) {
+                val tail = routeTail(route, routeSegment, truck, centerX, centerZ, bearing, unitsPerPx, 62.0 * unitsPerDp)
+                if (tail != null) drawTail(tail, view, density)
                 drawRoute(visibleRoute(route, routeSegment, truck, centerX, centerZ, bearing, unitsPerPx, view, 2f * density), view, density)
+                drawMarks(routeMarks(route, routeSegment, truck, centerX, centerZ, bearing, unitsPerPx, view, 42.0 * unitsPerDp), view, density)
             }
             val friend = camera.friend
-            if (friend != null) truckArrow(friend, centerX, centerZ, bearing, unitsPerPx, view, 20f * density, Color(0xFF3CCB7F), Color(0xFF14824A))
-            truckArrow(truck, centerX, centerZ, bearing, unitsPerPx, view, 22f * density)
+            if (friend != null) {
+                truckArrow(
+                    friend, centerX, centerZ, bearing, unitsPerPx, view, 20f * density,
+                    Color(0xFF3CCB7F), Color(0xFF14824A), Color(0xFF0C5A32),
+                )
+            }
+            truckArrow(truck, centerX, centerZ, bearing, unitsPerPx, view, 25f * density)
 
             signs?.near(centerX, centerZ, reach.toDouble()).orEmpty()
                 .filter { unitsPerDp <= visibleUntil(it.kind) }
@@ -380,13 +388,13 @@ fun MapView(
                 drawText(text, topLeft = corner)
             }
 
-            // Pára a horizont felé: elfedi a térkép szélét, és mélységet ad.
-            val haze = if (night) Color(0xFF0B1120) else Color(0xFFA7B6CF)
+            // Ég a horizont felé: elfedi a térkép szélét, és mélységet ad.
+            val sky = mapColors(night).sky
             drawRect(
                 Brush.verticalGradient(
-                    Perspective.HAZE_FULL to haze,
-                    (Perspective.HAZE_FULL + Perspective.HAZE_END) / 2 to haze.copy(alpha = 0.45f),
-                    Perspective.HAZE_END to haze.copy(alpha = 0f),
+                    Perspective.HAZE_FULL to sky,
+                    (Perspective.HAZE_FULL + Perspective.HAZE_END) / 2 to sky.copy(alpha = 0.45f),
+                    Perspective.HAZE_END to sky.copy(alpha = 0f),
                 ),
                 size = Size(this.size.width, this.size.height * Perspective.HAZE_END),
             )
@@ -424,9 +432,6 @@ private fun DrawScope.destinationPin(tip: Offset, density: Float) {
     drawCircle(Color.White, radius * 0.42f, head)
 }
 
-/** A térképképek alapszíne; ez látszik, amíg nincs csempe. */
-private fun mapGround(night: Boolean) = if (night) Color(0xFF20253D) else Color(0xFF484E66)
-
 private fun polygon(corners: FloatArray) = Path().apply {
     moveTo(corners[0], corners[1])
     for (i in 2 until corners.size step 2) lineTo(corners[i], corners[i + 1])
@@ -442,8 +447,9 @@ private fun DrawScope.truckArrow(
     unitsPerPx: Double,
     view: Perspective,
     s: Float,
-    left: Color = Color(0xFFFFAB4A),
-    rightSide: Color = Color(0xFFE07A10),
+    left: Color = Color(0xFFFFA63D),
+    rightSide: Color = Color(0xFFF07F14),
+    base: Color = Color(0xFFC4600A),
 ) {
     val dx = (truck.x - centerX) / unitsPerPx
     val dz = (truck.z - centerZ) / unitsPerPx
@@ -465,19 +471,92 @@ private fun DrawScope.truckArrow(
             }
         },
     )
-    val outline = floatArrayOf(0f, 2.3f, 1f, -1.15f, 0f, -0.55f, -1f, -1.15f)
-    drawPath(shape(*outline, shiftRight = 0.12f, shiftBack = 0.35f), Color(0x66000000))
-    drawPath(shape(*outline), Color.White, style = Stroke(s * 0.22f, join = StrokeJoin.Round))
-    drawPath(shape(0f, 2.3f, -1f, -1.15f, 0f, -0.55f), left)
-    drawPath(shape(0f, 2.3f, 1f, -1.15f, 0f, -0.55f), rightSide)
+    // Kicsit a nézet fölé emelt lap: alatta fénykör és a lap vastagsága.
+    val middle = Offset(view.screenX(right, forward), view.screenY(forward))
+    val glow = s * 2.6f * view.scale(forward)
+    drawCircle(Brush.radialGradient(listOf(left.copy(alpha = 0.5f), left.copy(alpha = 0f)), middle, glow), glow, middle)
+    val outline = floatArrayOf(0f, 2.3f, 1.12f, -1.15f, 0f, -0.62f, -1.12f, -1.15f)
+    val body = shape(*outline)
+    val edge = Stroke(s * 0.2f, join = StrokeJoin.Round)
+    val depth = s * 0.3f * view.scale(forward)
+    for (i in 4 downTo 1) {
+        translate(0f, depth * i / 4) {
+            drawPath(body, base, style = edge)
+            drawPath(body, base)
+        }
+    }
+    drawPath(body, Color.White, style = edge)
+    drawPath(shape(0f, 2.3f, -1.12f, -1.15f, 0f, -0.62f), left)
+    drawPath(shape(0f, 2.3f, 1.12f, -1.15f, 0f, -0.62f), rightSide)
+}
+
+/** Alacsony, térhatású házak. */
+private fun DrawScope.drawHouses(houses: List<HouseBlock>, view: Perspective, colors: MapColors, density: Float) {
+    val roof = Color(colors.roof)
+    val wall = Color(colors.wall)
+    val line = Color(colors.houseLine)
+    val edge = Stroke(0.8f * density, join = StrokeJoin.Round)
+    for (house in houses) {
+        // A távoli, apró házaknál a vonal csak maszatolna.
+        val lined = house.forward < view.height * 0.8f
+        for (side in house.walls(view)) {
+            val path = polygon(side)
+            drawPath(path, wall)
+            if (lined) drawPath(path, line, style = edge)
+        }
+        val top = polygon(house.roof(view))
+        drawPath(top, roof)
+        if (lined) drawPath(top, line, style = edge)
+    }
+}
+
+private val RouteBlue = Color(0xFF1784FF)
+private val RouteEdge = Color(0xFF0A5BD6)
+private val RouteLight = Color(0xFF4FB6FF)
+
+/** A megtett út elhalványuló vége a kamion mögött. */
+private fun DrawScope.drawTail(tail: RoutePiece, view: Perspective, density: Float) {
+    val last = tail.size - 1
+    val from = Offset(view.screenX(tail.points[0], tail.points[1]), view.screenY(tail.points[1]))
+    val to = Offset(view.screenX(tail.points[2 * last], tail.points[2 * last + 1]), view.screenY(tail.points[2 * last + 1]))
+    drawPath(
+        polygon(tail.ribbon(6f * density, view)),
+        Brush.linearGradient(listOf(RouteBlue.copy(alpha = 0.9f), RouteBlue.copy(alpha = 0f)), from, to),
+    )
+}
+
+/** Világos szárnyak az útvonalon a haladás irányába. */
+private fun DrawScope.drawMarks(marks: List<RouteMark>, view: Perspective, density: Float) {
+    for (m in marks) {
+        val out = FloatArray(12)
+        val shape = floatArrayOf(0f, 3.6f, 4.3f, -0.6f, 4.3f, -4f, 0f, 0.2f, -4.3f, -4f, -4.3f, -0.6f)
+        for (i in 0 until 12 step 2) {
+            val side = shape[i] * density
+            val ahead = shape[i + 1] * 1.25f * density
+            val r = m.right + side * m.dirForward + ahead * m.dirRight
+            val f = m.forward - side * m.dirRight + ahead * m.dirForward
+            out[i] = view.screenX(r, f)
+            out[i + 1] = view.screenY(f)
+        }
+        drawPath(polygon(out), Color(0xD9CFEAFF))
+    }
 }
 
 /** A hátralévő útvonal kék szalagja; a kompszakasz szaggatott. */
 private fun DrawScope.drawRoute(pieces: List<RoutePiece>, view: Perspective, density: Float) {
-    for (piece in pieces) if (!piece.ferry) drawPath(polygon(piece.ribbon(5f * density, view)), Color(0xFF0B3D91))
+    val solid = pieces.filter { !it.ferry }
+    // Fénylő körvonal, szegély, majd világos szélű kék szalag.
+    for ((width, color) in listOf(
+        13f to RouteBlue.copy(alpha = 0.12f),
+        9.5f to RouteBlue.copy(alpha = 0.2f),
+        7f to RouteEdge,
+        6f to RouteLight,
+        4.4f to RouteBlue,
+    )) {
+        for (piece in solid) drawPath(polygon(piece.ribbon(width * density, view)), color)
+    }
     for (piece in pieces) {
         if (!piece.ferry) {
-            drawPath(polygon(piece.ribbon(3.5f * density, view)), Color(0xFF2B7BFF))
             continue
         }
         val line = Path()
@@ -489,7 +568,7 @@ private fun DrawScope.drawRoute(pieces: List<RoutePiece>, view: Perspective, den
         }
         drawPath(
             line,
-            Color(0xFF2B7BFF),
+            RouteBlue,
             style = Stroke(
                 width = 4f * density,
                 cap = StrokeCap.Round,
@@ -556,21 +635,4 @@ fun DrawScope.parking(center: Offset, density: Float, fuel: Boolean) {
         lineTo(pump.x + 10.5f * density, pump.y + 1f * density)
     }
     drawPath(hose, Color.White, style = Stroke(1.5f * density, cap = StrokeCap.Round, join = StrokeJoin.Round))
-}
-
-/** Sárga háromszög andráskereszttel. */
-fun DrawScope.levelCrossing(center: Offset, radius: Float) {
-    val triangle = Path().apply {
-        moveTo(center.x, center.y - radius)
-        lineTo(center.x + radius * 1.05f, center.y + radius * 0.8f)
-        lineTo(center.x - radius * 1.05f, center.y + radius * 0.8f)
-        close()
-    }
-    drawPath(triangle, Color(0xFFFFD23D))
-    drawPath(triangle, Color(0xFFD92D27), style = Stroke(radius * 0.2f, join = StrokeJoin.Round))
-    val c = Offset(center.x, center.y + radius * 0.25f)
-    val arm = radius * 0.3f
-    val ink = Color(0xFF14181F)
-    drawLine(ink, Offset(c.x - arm, c.y - arm), Offset(c.x + arm, c.y + arm), radius * 0.17f, StrokeCap.Round)
-    drawLine(ink, Offset(c.x + arm, c.y - arm), Offset(c.x - arm, c.y + arm), radius * 0.17f, StrokeCap.Round)
 }

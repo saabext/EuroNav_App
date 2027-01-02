@@ -21,6 +21,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
@@ -35,6 +36,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.delay
 
@@ -59,6 +61,16 @@ class MainActivity : ComponentActivity() {
             .maxByOrNull { it.refreshRate } ?: return
         window.attributes = window.attributes.apply { preferredDisplayModeId = best.modeId }
     }
+}
+
+private val AppTypography = Typography().run {
+    copy(
+        bodyLarge = bodyLarge.copy(fontFamily = AppFont, letterSpacing = 0.sp),
+        bodyMedium = bodyMedium.copy(fontFamily = AppFont, letterSpacing = 0.sp),
+        bodySmall = bodySmall.copy(fontFamily = AppFont),
+        labelLarge = labelLarge.copy(fontFamily = AppFont),
+        headlineSmall = headlineSmall.copy(fontFamily = AppFont),
+    )
 }
 
 @Composable
@@ -258,7 +270,8 @@ private fun App() {
     }
 
     val night = isNight(mode, telemetry.gameTime)
-    MaterialTheme(colorScheme = if (night) darkColorScheme() else lightColorScheme()) {
+    SystemBarColors(night)
+    MaterialTheme(colorScheme = if (night) darkColorScheme() else lightColorScheme(), typography = AppTypography) {
         NavigationScreen(
             telemetry = telemetry,
             link = link,
@@ -270,14 +283,6 @@ private fun App() {
             details = details,
             night = night,
             camera = camera,
-            onZoomIn = {
-                manualZoom = true
-                camera.unitsPerDp = (camera.unitsPerDp / 1.4).coerceAtLeast(CLOSEST_ZOOM)
-            },
-            onZoomOut = {
-                manualZoom = true
-                camera.unitsPerDp = (camera.unitsPerDp * 1.4).coerceAtMost(WIDEST_ZOOM)
-            },
             onSettings = { showSettings = true },
             onDestination = { showPicker = true },
             marked = marked,

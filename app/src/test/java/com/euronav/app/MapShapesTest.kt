@@ -56,7 +56,7 @@ class MapShapesTest {
     @Test
     fun piecesHaveRoundedEnds() {
         val parts = ArrayList<FloatArray>()
-        shapes().forEachPiece(0, 0) { over, p -> assertTrue(over); parts.add(p) }
+        shapes().forEachPiece(0, 0, 10f) { over, _, p -> assertTrue(over); parts.add(p) }
         assertEquals(3, parts.size)
         assertTrue(parts.all { area(it) > 0 })
         assertEquals((9f + 4.5f) / 2 * 20, area(parts[0]), 0.01f)
