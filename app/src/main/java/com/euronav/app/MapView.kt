@@ -266,7 +266,7 @@ fun MapView(
                 drawHouses(houseBlocks(it, centerX, centerZ, bearing, unitsPerPx, view), view, mapColors(night), density)
             }
             if (route != null) {
-                val tail = routeTail(route, routeSegment, truck, centerX, centerZ, bearing, unitsPerPx, 62.0 * unitsPerDp)
+                val tail = routeTail(route, routeSegment, truck, centerX, centerZ, bearing, unitsPerPx, 130.0 * unitsPerDp)
                 if (tail != null) drawTail(tail, view, density)
                 drawRoute(visibleRoute(route, routeSegment, truck, centerX, centerZ, bearing, unitsPerPx, view, 2f * density), view, density)
                 drawMarks(routeMarks(route, routeSegment, truck, centerX, centerZ, bearing, unitsPerPx, view, 42.0 * unitsPerDp), view, density)
@@ -473,8 +473,8 @@ private fun DrawScope.truckArrow(
     )
     // Kicsit a nézet fölé emelt lap: alatta fénykör és a lap vastagsága.
     val middle = Offset(view.screenX(right, forward), view.screenY(forward))
-    val glow = s * 2.6f * view.scale(forward)
-    drawCircle(Brush.radialGradient(listOf(left.copy(alpha = 0.5f), left.copy(alpha = 0f)), middle, glow), glow, middle)
+    val glow = s * 2.1f * view.scale(forward)
+    drawCircle(Brush.radialGradient(listOf(left.copy(alpha = 0.42f), left.copy(alpha = 0.16f), left.copy(alpha = 0f)), middle, glow), glow, middle)
     val outline = floatArrayOf(0f, 2.3f, 1.12f, -1.15f, 0f, -0.62f, -1.12f, -1.15f)
     val body = shape(*outline)
     val edge = Stroke(s * 0.2f, join = StrokeJoin.Round)
@@ -529,7 +529,7 @@ private fun DrawScope.drawTail(tail: RoutePiece, view: Perspective, density: Flo
 private fun DrawScope.drawMarks(marks: List<RouteMark>, view: Perspective, density: Float) {
     for (m in marks) {
         val out = FloatArray(12)
-        val shape = floatArrayOf(0f, 3.6f, 4.3f, -0.6f, 4.3f, -4f, 0f, 0.2f, -4.3f, -4f, -4.3f, -0.6f)
+        val shape = floatArrayOf(0f, 4f, 4.4f, -0.4f, 4.4f, -4.6f, 0f, -0.2f, -4.4f, -4.6f, -4.4f, -0.4f)
         for (i in 0 until 12 step 2) {
             val side = shape[i] * density
             val ahead = shape[i + 1] * 1.25f * density

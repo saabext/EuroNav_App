@@ -2,15 +2,15 @@
 import base64, hashlib, http.server, json, math, pathlib, socketserver, struct, sys, time, urllib.parse
 
 tiles = pathlib.Path(sys.argv[1]).resolve()
-START = time.time()
-first = [None]  # az első kapcsolódás ideje; 45 másodperccel később a játékban éjszaka lesz
+started = []  # az első kapcsolódás ideje: az első képen így a sebességmérő kamera előtt jár a kamion
+NIGHT = pathlib.Path(sys.argv[2])  # amíg ez a fájl létezik, a játékban éjszaka van
 
 
 def frame():
-    first[0] = first[0] or time.time()
-    clock = "12:05" if time.time() - first[0] < 45 else "22:05"
-    t = time.time() - START
-    speed = 20.0
+    clock = "22:05" if NIGHT.exists() else "12:05"
+    started or started.append(time.time())
+    t = time.time() - started[0]
+    speed = 12.0
     x = -2900 + (t * speed) % 2800
     return {
         "timestamp": int(time.time() * 1000), "source": "teszt", "gamePaused": False,
